@@ -12,7 +12,7 @@
 | Decision | Value | Note |
 |---|---|---|
 | Language / runtime | Java 21 | |
-| Framework | Spring Boot (3.5.x vs 4.2.0 — **to be pinned at D3**) | 3.5.x recommended: matches target job ads |
+| Framework | Spring Boot 4.2.0 + Spring Modulith 2.2.0 | Pinned at D3 (Spring Boot 4.2.0 chosen) |
 | Database | PostgreSQL + Flyway (no `ddl-auto`) | ADR-002 |
 | Architecture | **Modular Monolith** (Spring Modulith) | ADR-001, ADR-003 |
 | Frontend | Next.js / TypeScript | |

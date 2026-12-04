@@ -34,4 +34,11 @@ Java 21 · Spring Boot · PostgreSQL + Flyway · Next.js/TypeScript · Modular M
 
 ## Getting started
 
-The backend skeleton becomes runnable at D3 (`./mvnw test`). Docker Compose quickstart (PostgreSQL + backend) is documented alongside the infrastructure work (D4).
+The backend skeleton is runnable now:
+
+```bash
+./mvnw test        # macOS / Linux
+.\mvnw.cmd test    # Windows
+```
+
+Docker Compose quickstart (PostgreSQL + backend) will be documented alongside the infrastructure work (D4).
