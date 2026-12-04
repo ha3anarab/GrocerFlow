@@ -29,7 +29,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | P1 | JDK 21 installed + `./mvnw` runs on it | ✅ verified 2026-12-04 (`21.0.13.1`, `./mvnw -v` green) |
 | P2 | Spring Boot version 4.2.0 skeleton| ✅ decided 2026-12-04: **Spring Boot 4.2.0 + Spring Modulith 2.2.0** |
 | P3 | Repo visibility (public = portfolio signal; private = safety) | ✅ decided 2026-12-04: **public** GitHub repo |
-| P4 | Docker Desktop running (PostgreSQL + backend containers) | installed ✓ — verify at D4 |
+| P4 | Docker Desktop running (PostgreSQL + backend containers) | ✅ verified 2026-12-04 (Docker Desktop 29.10.1 + Compose v5.8.1) |
 | P5 | Node.js (Next.js, D11) | ✅ v22.18.0 |
 | P6 | `./mvnw` wrapper (no global Maven) | ✅ verified 2026-12-04 (Apache Maven 3.10.2) |
 
@@ -42,7 +42,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-11-30 | Mon | **D1: Domain analysis & use cases** — modules, roles, business workflows, MVP scope, failure scenarios → `docs/requirements/product-requirements.md` | Requirements v1 | ✅ 2026-11-30 |
 | 2026-12-01 | Tue | **D2: ERD design** — core entities, cardinality, unique/check constraints, index strategy → `docs/requirements/erd.md`; resolve product-requirements §8 | Database design v1 | ✅ 2026-12-02 (done one day late, shift day) |
 | 2026-12-03 | Thu | **D3: GitHub + Maven + Spring Boot** — decide Boot version + visibility (P2/P3), `git init` + gh repo, modular package skeleton (catalog/inventory/ordering/shared), pin versions | Runnable backend skeleton (`./mvnw test` green) | ✅ 2026-12-04 |
-| 2026-12-04 | Fri | **D4: PostgreSQL + Flyway + Docker Compose** — compose (pg + backend), first migration `V1`, healthcheck | Infra up, Flyway migration runs | ⏳ |
+| 2026-12-04 | Fri | **D4: PostgreSQL + Flyway + Docker Compose** — compose (pg + backend), first migration `V1`, healthcheck | Infra up, Flyway migration runs | ✅ 2026-12-04 |
 | 2026-12-05 | Sat | **D5: Catalog & Inventory design + first APIs** — Product/Category/Stock entities, first endpoints | First APIs | ⏳ |
 | 2026-12-06 | Sun | **D6: Rest & review** (light) — review week 1, notes, blockers | — | ⏳ |
 | 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ⏳ |
@@ -58,8 +58,8 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 
 - [x] GitHub repo with clean structure + English README
 - [x] Spring Boot 4.2.0 + Java 21
-- [ ] PostgreSQL + Flyway (no `ddl-auto=update`)
-- [ ] Docker Compose (pg + backend)
+- [x] PostgreSQL + Flyway (no `ddl-auto=update`)
+- [x] Docker Compose (pg + backend)
 - [ ] Catalog API (products, categories)
 - [ ] Inventory API (stock, reservation)
 - [ ] Order API (place order, status)

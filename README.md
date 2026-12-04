@@ -34,11 +34,19 @@ Java 21 · Spring Boot · PostgreSQL + Flyway · Next.js/TypeScript · Modular M
 
 ## Getting started
 
-The backend skeleton is runnable now:
+### Run with Docker Compose (PostgreSQL + backend)
+
+```bash
+docker compose up -d --build
+```
+
+- Backend healthcheck: `http://localhost:8080/actuator/health`
+- PostgreSQL is exposed on host port `5433` by default (override via `POSTGRES_PORT`) to avoid conflicting with a local PostgreSQL on `5432`.
+- Stop the stack: `docker compose down`
+
+### Run tests (requires Docker running for Testcontainers)
 
 ```bash
 ./mvnw test        # macOS / Linux
 .\mvnw.cmd test    # Windows
 ```
-
-Docker Compose quickstart (PostgreSQL + backend) will be documented alongside the infrastructure work (D4).

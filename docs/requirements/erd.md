@@ -108,7 +108,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 | stock_id | bigint | NOT NULL, **FK → stock(id)** (intra-module) | |
 | product_id | bigint | NOT NULL (plain cross-module reference) | denormalized for history queries |
 | type | varchar(20) | NOT NULL, CHECK (`type` IN (`'IN'`,`'OUT'`,`'ADJUSTMENT'`,`'RELEASE'`)) | |
-| quantity_delta | integer | NOT NULL, CHECK (`quantity_delta` <> 0) | signed: IN/RELEASE `+q`, OUT `−q`, ADJUSTMENT `±q` |
+| quantity_delta | integer | NOT NULL, CHECK (`type` IN (`'IN'`,`'RELEASE'`) ⇒ `> 0`, `'OUT'` ⇒ `< 0`, `'ADJUSTMENT'` ⇒ `<> 0`) | signed: IN/RELEASE `+q`, OUT `−q`, ADJUSTMENT `±q` |
 | reference | varchar(100) | NULL | `'ORDER:<uuid>'` / `'MANUAL:<note>'` / `'INIT:<sku>'` |
 | occurred_at | timestamptz | NOT NULL, DEFAULT `now()` | |
 | created_at | timestamptz | NOT NULL, DEFAULT `now()` | |
@@ -124,6 +124,8 @@ Consequence: **referential integrity across modules is application-enforced** an
 | status | varchar(20) | NOT NULL, DEFAULT `'ACTIVE'`, CHECK (`status` IN (`'ACTIVE'`,`'RELEASED'`)) | Phase 0: `ACTIVE` only; `RELEASED` used from Phase 1 cancel |
 | created_at | timestamptz | NOT NULL, DEFAULT `now()` | |
 | released_at | timestamptz | NULL | |
+| — | — | **UNIQUE (`order_id`, `product_id`)** | one reservation per line |
+| — | — | CHECK ((`status` = `'ACTIVE'` AND `released_at` IS NULL) OR (`status` = `'RELEASED'` AND `released_at` IS NOT NULL)) | state/timestamp consistency |
 
 ### ordering
 
@@ -170,6 +172,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 | product_id | bigint | NOT NULL (plain cross-module reference → catalog) | |
 | quantity | integer | NOT NULL, CHECK (`quantity` > 0) | |
 | unit_price | numeric(10,2) | NOT NULL, CHECK (`unit_price` ≥ 0) | **binding snapshot** (Q1) |
+| — | — | **UNIQUE (`order_id`, `product_id`)** | one line per product per order (matches `reservations`) |
 
 **`order_status_history`**
 
@@ -294,8 +297,9 @@ stateDiagram-v2
 | `UNIQUE(name)` | categories | unique | browse-by-category |
 | `UNIQUE(cart_id, product_id)` | cart_items | unique | re-add = increment; cart read |
 | `UNIQUE(order_id, product_id)` | reservations | unique | one reservation per line; per-order release (Phase 1) |
+| `UNIQUE(order_id, product_id)` | order_items | unique | one line per product per order; also serves order detail lookup |
 | `(product_id, occurred_at DESC)` | stock_movements | btree | movement-history listing per product |
-| `(order_id)` | order_items, order_status_history | btree | order detail / status page |
+| `(order_id)` | order_status_history | btree | order status history page |
 | `(customer_id)` | orders | btree | "my orders" (D13) |
 | `(status, created_at DESC)` | orders | btree | ops/admin order view |
 | partial `(product_id) WHERE status='ACTIVE'` | reservations | btree (partial) | active reservations per product (Phase 1 cancel/reporting) |
@@ -304,9 +308,10 @@ Deliberately **not** indexed in Phase 0: `products.category_id` gets a plain btr
 
 ## 7. Flyway mapping (D4)
 
-- `V1__create_phase0_schema.sql` — all tables in §3 except `users`, created in FK-dependency order: `categories` → `products` → `stock` → `stock_movements` → `reservations` → `carts` → `cart_items` → `orders` → `order_items` → `order_status_history`. Seed: a few categories + products with initial `IN` movements (D7 uses the same path).
+- `V1__create_phase0_schema.sql` — DDL-only for all tables in §3 except `users`, created in FK-dependency order: `categories` → `products` → `stock` → `stock_movements` → `reservations` → `carts` → `cart_items` → `orders` → `order_items` → `order_status_history`.
+- `db/seed/R__dev_seed.sql` — idempotent dev-only repeatable seed (a few categories + products with initial `IN` movements), loaded only when the `dev` Spring profile is active (`application-dev.properties`). Keeping seed data out of `V1` keeps integration tests isolated.
 - `V2__create_identity.sql` — `users` (D13).
-- No `ddl-auto=update` anywhere; schema changes are migrations only (milestone rule).
+- No `ddl-auto=update` anywhere (`spring.jpa.hibernate.ddl-auto=validate`); schema changes are migrations only (milestone rule).
 
 ## 8. Deferred / open
 
