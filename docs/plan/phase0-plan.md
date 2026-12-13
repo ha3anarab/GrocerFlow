@@ -43,7 +43,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-12-01 | Tue | **D2: ERD design** — core entities, cardinality, unique/check constraints, index strategy → `docs/requirements/erd.md`; resolve product-requirements §8 | Database design v1 | ✅ 2026-12-02 (done one day late, shift day) |
 | 2026-12-03 | Thu | **D3: GitHub + Maven + Spring Boot** — decide Boot version + visibility (P2/P3), `git init` + gh repo, modular package skeleton (catalog/inventory/ordering/shared), pin versions | Runnable backend skeleton (`./mvnw test` green) | ✅ 2026-12-04 |
 | 2026-12-04 | Fri | **D4: PostgreSQL + Flyway + Docker Compose** — compose (pg + backend), first migration `V1`, healthcheck | Infra up, Flyway migration runs | ✅ 2026-12-04 |
-| 2026-12-05 | Sat | **D5: Catalog & Inventory design + first APIs** — Product/Category/Stock entities, first endpoints | First APIs | ⏳ |
+| 2026-12-05 | Sat | **D5: Catalog & Inventory design + first APIs** — Product/Category/Stock entities, first endpoints | First APIs | ✅ 2026-12-13 |
 | 2026-12-06 | Sun | **D6: Rest & review** (light) — review week 1, notes, blockers | — | ⏳ |
 | 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ⏳ |
 | 2026-12-08 | Tue | **D8: Order implementation** — Order/OrderItem/StatusHistory, place-order API | Order submission | ⏳ |
