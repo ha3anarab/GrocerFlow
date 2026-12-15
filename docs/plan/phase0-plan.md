@@ -45,7 +45,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-12-04 | Fri | **D4: PostgreSQL + Flyway + Docker Compose** — compose (pg + backend), first migration `V1`, healthcheck | Infra up, Flyway migration runs | ✅ 2026-12-04 |
 | 2026-12-05 | Sat | **D5: Catalog & Inventory design + first APIs** — Product/Category/Stock entities, first endpoints | First APIs | ✅ 2026-12-13 |
 | 2026-12-06 | Sun | **D6: Rest & review** (light) — review week 1, notes, blockers | — | ⏳ |
-| 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ⏳ |
+| 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ✅ 2026-12-15 |
 | 2026-12-08 | Tue | **D8: Order implementation** — Order/OrderItem/StatusHistory, place-order API | Order submission | ⏳ |
 | 2026-12-10 | Thu | **D9: Transaction & locking** — atomic stock reservation (conditional update first; document optimistic vs pessimistic trade-off) → ADR-004 | Stock reservation works | ⏳ |
 | 2026-12-11 | Fri | **D10: Concurrency test** — two simultaneous orders for the last item → exactly one succeeds; written as a failing-then-fixed test | Overselling prevented (tested) | ⏳ |
@@ -60,7 +60,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 - [x] Spring Boot 4.2.0 + Java 21
 - [x] PostgreSQL + Flyway (no `ddl-auto=update`)
 - [x] Docker Compose (pg + backend)
-- [ ] Catalog API (products, categories)
+- [x] Catalog API (products, categories)
 - [ ] Inventory API (stock, reservation)
 - [ ] Order API (place order, status)
 - [ ] **Atomic stock reservation** — concurrent double-order test passes
