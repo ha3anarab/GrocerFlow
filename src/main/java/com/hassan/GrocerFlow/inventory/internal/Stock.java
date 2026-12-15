@@ -1,5 +1,7 @@
 package com.hassan.GrocerFlow.inventory.internal;
 
+import com.hassan.GrocerFlow.shared.BadRequestException;
+import com.hassan.GrocerFlow.shared.ConflictException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -9,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -43,7 +46,23 @@ public class Stock {
 
     @Builder
     private Stock(Long productId, int quantityOnHand) {
-        this.productId = productId;
+        this.productId = Objects.requireNonNull(productId, "Product id must not be null");
+        if (quantityOnHand < 0) {
+            throw new IllegalArgumentException("Initial quantityOnHand must be >= 0");
+        }
         this.quantityOnHand = quantityOnHand;
+    }
+
+    void applyDelta(int delta) {
+        long updated = (long) this.quantityOnHand + delta;
+        if (updated < 0) {
+            throw new ConflictException(
+                "Insufficient stock for product " + productId + ": current=" + quantityOnHand + ", delta=" + delta
+            );
+        }
+        if (updated > Integer.MAX_VALUE) {
+            throw new BadRequestException("Stock quantity overflow for product " + productId);
+        }
+        this.quantityOnHand = (int) updated;
     }
 }

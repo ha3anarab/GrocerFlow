@@ -4,6 +4,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/inventory")
 public class InventoryController {
@@ -23,5 +25,19 @@ public class InventoryController {
     @GetMapping("/{productId}")
     public StockResponse getStock(@PathVariable Long productId) {
         return inventoryService.getStockByProductId(productId);
+    }
+
+    @PostMapping("/{productId}/movements")
+    @ResponseStatus(HttpStatus.CREATED)
+    public StockMovementResponse recordMovement(
+        @PathVariable Long productId,
+        @Valid @RequestBody RecordStockMovementRequest request
+    ) {
+        return inventoryService.recordMovement(productId, request);
+    }
+
+    @GetMapping("/{productId}/movements")
+    public List<StockMovementResponse> listMovements(@PathVariable Long productId) {
+        return inventoryService.listMovements(productId);
     }
 }
