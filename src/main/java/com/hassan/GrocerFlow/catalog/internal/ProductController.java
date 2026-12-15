@@ -10,25 +10,43 @@ import java.util.List;
 @RequestMapping("/api/v1/products")
 public class ProductController {
 
-    private final CatalogService catalogService;
+    private final ProductService productService;
 
-    public ProductController(CatalogService catalogService) {
-        this.catalogService = catalogService;
+    public ProductController(ProductService productService) {
+        this.productService = productService;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ProductResponse createProduct(@Valid @RequestBody CreateProductRequest request) {
-        return catalogService.createProduct(request);
+        return productService.createProduct(request);
     }
 
     @GetMapping
-    public List<ProductResponse> listProducts(@RequestParam(required = false) Long categoryId) {
-        return catalogService.listProducts(categoryId);
+    public List<ProductResponse> listProducts(
+        @RequestParam(required = false) Long categoryId,
+        @RequestParam(defaultValue = "false") boolean includeInactive
+    ) {
+        return productService.listProducts(categoryId, includeInactive);
     }
 
     @GetMapping("/{id}")
     public ProductResponse getProduct(@PathVariable Long id) {
-        return catalogService.getProduct(id);
+        return productService.getProduct(id);
+    }
+
+    @PutMapping("/{id}")
+    public ProductResponse updateProduct(@PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
+        return productService.updateProduct(id, request);
+    }
+
+    @PatchMapping("/{id}/deactivate")
+    public ProductResponse deactivateProduct(@PathVariable Long id) {
+        return productService.deactivateProduct(id);
+    }
+
+    @PatchMapping("/{id}/activate")
+    public ProductResponse activateProduct(@PathVariable Long id) {
+        return productService.activateProduct(id);
     }
 }

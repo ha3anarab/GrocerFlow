@@ -10,20 +10,25 @@ import java.util.List;
 @RequestMapping("/api/v1/categories")
 public class CategoryController {
 
-    private final CatalogService catalogService;
+    private final CategoryService categoryService;
 
-    public CategoryController(CatalogService catalogService) {
-        this.catalogService = catalogService;
+    public CategoryController(CategoryService categoryService) {
+        this.categoryService = categoryService;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CategoryResponse createCategory(@Valid @RequestBody CreateCategoryRequest request) {
-        return catalogService.createCategory(request);
+        return categoryService.createCategory(request);
     }
 
     @GetMapping
     public List<CategoryResponse> listCategories() {
-        return catalogService.listCategories();
+        return categoryService.listCategories();
+    }
+
+    @PutMapping("/{id}")
+    public CategoryResponse updateCategory(@PathVariable Long id, @Valid @RequestBody UpdateCategoryRequest request) {
+        return categoryService.updateCategory(id, request);
     }
 }

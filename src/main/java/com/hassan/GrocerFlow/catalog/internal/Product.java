@@ -11,6 +11,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -47,11 +48,44 @@ public class Product extends AuditableEntity {
 
     @Builder
     private Product(Category category, String sku, String name, String description, BigDecimal unitPrice) {
-        this.category = category;
+        changeCategory(category);
+        changeSku(sku);
+        updateDetails(name, description);
+        changePrice(unitPrice);
+        this.active = true;
+    }
+
+    void changeCategory(Category category) {
+        this.category = Objects.requireNonNull(category, "Category must not be null");
+    }
+
+    void changeSku(String sku) {
+        if (sku == null || sku.isBlank()) {
+            throw new IllegalArgumentException("Product SKU must not be blank");
+        }
         this.sku = sku;
+    }
+
+    void updateDetails(String name, String description) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Product name must not be blank");
+        }
         this.name = name;
         this.description = description;
+    }
+
+    void changePrice(BigDecimal unitPrice) {
+        if (unitPrice == null || unitPrice.signum() < 0) {
+            throw new IllegalArgumentException("Product unitPrice must be non-null and >= 0");
+        }
         this.unitPrice = unitPrice;
+    }
+
+    void deactivate() {
+        this.active = false;
+    }
+
+    void activate() {
         this.active = true;
     }
 }

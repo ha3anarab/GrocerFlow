@@ -30,6 +30,13 @@ public class Category extends AuditableEntity {
 
     @Builder
     private Category(String name, String description) {
+        updateDetails(name, description);
+    }
+
+    void updateDetails(String name, String description) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Category name must not be blank");
+        }
         this.name = name;
         this.description = description;
     }
