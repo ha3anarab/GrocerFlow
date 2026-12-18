@@ -6,8 +6,12 @@ import com.hassan.GrocerFlow.shared.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -101,14 +105,27 @@ public class ProductService {
 
     Optional<ProductSummary> findProductSummaryById(Long productId) {
         return productRepository.findByIdWithCategory(productId)
-            .map(p -> new ProductSummary(
-                p.getId(),
-                p.getCategory().getId(),
-                p.getSku(),
-                p.getName(),
-                p.getUnitPrice(),
-                p.isActive()
-            ));
+            .map(this::toSummary);
+    }
+
+    Map<Long, ProductSummary> findProductSummariesByIds(Collection<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return Map.of();
+        }
+        return productRepository.findAllByIdInWithCategory(productIds).stream()
+            .map(this::toSummary)
+            .collect(Collectors.toMap(ProductSummary::id, Function.identity()));
+    }
+
+    private ProductSummary toSummary(Product p) {
+        return new ProductSummary(
+            p.getId(),
+            p.getCategory().getId(),
+            p.getSku(),
+            p.getName(),
+            p.getUnitPrice(),
+            p.isActive()
+        );
     }
 
     private Product getRequiredProduct(Long id) {

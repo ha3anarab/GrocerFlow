@@ -21,4 +21,8 @@ public abstract class AuditableEntity {
     @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    protected void touchUpdatedAt() {
+        this.updatedAt = Instant.now();
+    }
 }

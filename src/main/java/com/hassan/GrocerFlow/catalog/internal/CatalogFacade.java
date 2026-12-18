@@ -5,6 +5,8 @@ import com.hassan.GrocerFlow.catalog.ProductSummary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -25,5 +27,10 @@ public class CatalogFacade implements CatalogApi {
     @Override
     public Optional<ProductSummary> findProductById(Long productId) {
         return productService.findProductSummaryById(productId);
+    }
+
+    @Override
+    public Map<Long, ProductSummary> findProductsByIds(Collection<Long> productIds) {
+        return productService.findProductSummariesByIds(productIds);
     }
 }
