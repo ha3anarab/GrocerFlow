@@ -1,0 +1,135 @@
+package com.hassan.GrocerFlow.ordering.internal;
+
+import com.hassan.GrocerFlow.catalog.CatalogApi;
+import com.hassan.GrocerFlow.catalog.ProductSummary;
+import com.hassan.GrocerFlow.shared.BadRequestException;
+import com.hassan.GrocerFlow.shared.ConflictException;
+import com.hassan.GrocerFlow.shared.ResourceNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional(readOnly = true)
+class OrderPersistenceService {
+
+    private final CartRepository cartRepository;
+    private final OrderRepository orderRepository;
+    private final OrderStatusHistoryRepository historyRepository;
+    private final CatalogApi catalogApi;
+
+    OrderPersistenceService(
+        CartRepository cartRepository,
+        OrderRepository orderRepository,
+        OrderStatusHistoryRepository historyRepository,
+        CatalogApi catalogApi
+    ) {
+        this.cartRepository = cartRepository;
+        this.orderRepository = orderRepository;
+        this.historyRepository = historyRepository;
+        this.catalogApi = catalogApi;
+    }
+
+    Optional<OrderResponse> findByIdempotencyKey(String idempotencyKey) {
+        return orderRepository.findByIdempotencyKeyWithItems(idempotencyKey)
+            .map(order -> {
+                List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(order.getId());
+                return OrderResponse.from(order, history);
+            });
+    }
+
+    @Transactional
+    PlaceOrderResult createOrderFromCart(UUID cartId, String idempotencyKey, Long customerId) {
+        Cart cart = cartRepository.findByIdForUpdate(cartId)
+            .orElseThrow(() -> new ResourceNotFoundException("Cart not found: " + cartId));
+
+        Optional<OrderResponse> existingAfterLock = findByIdempotencyKey(idempotencyKey);
+        if (existingAfterLock.isPresent()) {
+            return new PlaceOrderResult(existingAfterLock.get(), false);
+        }
+
+        if (cart.getItems().isEmpty()) {
+            throw new BadRequestException("Cannot place an order from an empty cart");
+        }
+
+        List<CartItem> sortedItems = cart.getItems().stream()
+            .sorted(Comparator.comparing(CartItem::getProductId))
+            .toList();
+
+        List<Long> productIds = sortedItems.stream()
+            .map(CartItem::getProductId)
+            .toList();
+
+        Map<Long, ProductSummary> productsById = catalogApi.findProductsByIds(productIds);
+
+        List<Order.OrderLineSpec> lines = sortedItems.stream()
+            .map(item -> {
+                ProductSummary product = productsById.get(item.getProductId());
+                if (product == null) {
+                    throw new ResourceNotFoundException("Product not found: " + item.getProductId());
+                }
+                if (!product.active()) {
+                    throw new ConflictException("Product is inactive and cannot be ordered: " + item.getProductId());
+                }
+                return new Order.OrderLineSpec(product.id(), item.getQuantity(), product.unitPrice());
+            })
+            .toList();
+
+        Long effectiveCustomerId = (customerId != null) ? customerId : cart.getCustomerId();
+        Order order = Order.createPending(idempotencyKey, effectiveCustomerId, lines);
+        Order saved = orderRepository.saveAndFlush(order);
+
+        cart.clearItems();
+
+        return new PlaceOrderResult(OrderResponse.from(saved, saved.getStatusHistory()), true);
+    }
+
+    OrderResponse getOrder(UUID orderId) {
+        Order order = orderRepository.findByIdWithItems(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(orderId);
+        return OrderResponse.from(order, history);
+    }
+
+    List<OrderStatusHistoryResponse> getOrderHistory(UUID orderId) {
+        if (!orderRepository.existsById(orderId)) {
+            throw new ResourceNotFoundException("Order not found: " + orderId);
+        }
+        return historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(orderId).stream()
+            .map(OrderStatusHistoryResponse::from)
+            .toList();
+    }
+
+    List<OrderResponse> listOrders(OrderStatus status, Long customerId) {
+        List<Order> orders;
+        if (status != null && customerId != null) {
+            orders = orderRepository.findAllByStatusAndCustomerIdWithItems(status, customerId);
+        } else if (status != null) {
+            orders = orderRepository.findAllByStatusWithItems(status);
+        } else if (customerId != null) {
+            orders = orderRepository.findAllByCustomerIdWithItems(customerId);
+        } else {
+            orders = orderRepository.findAllWithItems();
+        }
+
+        if (orders.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> orderIds = orders.stream().map(Order::getId).toList();
+        Map<UUID, List<OrderStatusHistory>> historyByOrderId = historyRepository
+            .findByOrderIdInOrderByOccurredAtAscIdAsc(orderIds)
+            .stream()
+            .collect(Collectors.groupingBy(h -> h.getOrder().getId()));
+
+        return orders.stream()
+            .map(order -> OrderResponse.from(order, historyByOrderId.getOrDefault(order.getId(), List.of())))
+            .toList();
+    }
+}
