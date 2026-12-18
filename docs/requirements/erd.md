@@ -315,6 +315,6 @@ Deliberately **not** indexed in Phase 0: `products.category_id` gets a plain btr
 
 ## 8. Deferred / open
 
-- **ADR-004** (reservation mechanism: conditional update vs optimistic locking) — written at D9; this ERD intentionally supports both.
+- **ADR-004** (reservation mechanism: conditional update vs optimistic locking) — written at D9; this ERD intentionally supports both. Also decide at D9 between persisting `PENDING → CANCELLED` on reservation failure (`REQUIRES_NEW`) vs full transaction rollback + `409 Conflict` (W2).
 - `users` table details beyond the skeleton — D13 (+ ADR-006).
 - Multi-location stock, partial fulfillment, delivery slots — Phase 2/3 per requirements §7 backlog.

@@ -46,13 +46,18 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-12-05 | Sat | **D5: Catalog & Inventory design + first APIs** — Product/Category/Stock entities, first endpoints | First APIs | ✅ 2026-12-13 |
 | 2026-12-06 | Sun | **D6: Rest & review** (light) — review week 1, notes, blockers | — | ⏳ |
 | 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ✅ 2026-12-15 |
-| 2026-12-08 | Tue | **D8: Order implementation** — Order/OrderItem/StatusHistory, place-order API | Order submission | ⏳ |
+| 2026-12-08 | Tue | **D8: Order implementation** — Order/OrderItem/StatusHistory, place-order API | Order submission | ✅ 2026-12-18 |
 | 2026-12-10 | Thu | **D9: Transaction & locking** — atomic stock reservation (conditional update first; document optimistic vs pessimistic trade-off) → ADR-004 | Stock reservation works | ⏳ |
 | 2026-12-11 | Fri | **D10: Concurrency test** — two simultaneous orders for the last item → exactly one succeeds; written as a failing-then-fixed test | Overselling prevented (tested) | ⏳ |
 | 2026-12-12 | Sat | **D11: Next.js Customer Store** — product list, cart, order form | First UI | ⏳ |
 | 2026-12-13 | Sun | **D12: Frontend ↔ Backend integration** — full order flow from UI | Complete order flow | ⏳ |
 | 2026-12-14 | Mon | **D13: Security & validation** — auth skeleton (customer login), request validation, basic authorization | First access control | ⏳ |
 | 2026-12-15 | Tue | **D14: Integration tests & README** — tests for main flows, English README + architecture sketch | **Milestone 1 — v1 runnable** | ⏳ |
+
+### Open design decisions (to resolve when implementing)
+
+- **D9 (ADR-004) — Reservation failure handling:** `erd.md` state diagram shows `PENDING → CANCELLED` persisted on race loss (which would require a `REQUIRES_NEW` transaction), whereas `product-requirements.md` W2 specifies full transaction rollback + `409 Conflict` with nothing partial persisted. Decide between the two when implementing D9 / writing ADR-004.
+- **D13 (ADR-006) — Customer identity:** Derive `customerId` from the authenticated security principal rather than the request body, and scope idempotency per customer if needed.
 
 ## Milestone 1 — definition of done (by 2026-12-15)
 
@@ -62,7 +67,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 - [x] Docker Compose (pg + backend)
 - [x] Catalog API (products, categories)
 - [ ] Inventory API (stock, reservation)
-- [ ] Order API (place order, status)
+- [x] Order API (place order, status)
 - [ ] **Atomic stock reservation** — concurrent double-order test passes
 - [ ] Next.js Customer Store (basic): browse → cart → place order
 - [ ] Integration tests for the main flows
