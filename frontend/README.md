@@ -18,7 +18,7 @@ Authentication stores the Bearer JWT in `localStorage` under `grocerflow_auth_to
 
 ## API Proxy & Configuration
 
-All API requests go to same-origin `/api/v1/*` routes and are forwarded to the Spring Boot backend by `next.config.ts` `rewrites()`. This avoids CORS hacks during local development and prepares for cookie/auth integration in D13.
+All API requests go to same-origin `/api/v1/*` routes and are forwarded to the Spring Boot backend by `next.config.ts` `rewrites()`. This avoids CORS hacks during local development and forwards `Authorization` Bearer headers cleanly alongside D13 JWT auth.
 
 By default the backend URL is `http://localhost:8080`. To override it, copy `.env.example` to `.env.local`:
 
