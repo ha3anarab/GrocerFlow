@@ -283,7 +283,7 @@ erDiagram
 stateDiagram-v2
     [*] --> PENDING : order created (tx)
     PENDING --> CONFIRMED : all lines reserved (same tx)
-    PENDING --> CANCELLED : rejected (e.g. race lost)
+    PENDING --> CANCELLED : Phase 1/4 async reject (Phase 0 sync failure rolls back w/ 409)
     CONFIRMED --> CANCELLED : Phase 1 — releases reservations
 ```
 
@@ -315,6 +315,6 @@ Deliberately **not** indexed in Phase 0: `products.category_id` gets a plain btr
 
 ## 8. Deferred / open
 
-- **ADR-004** (reservation mechanism: conditional update vs optimistic locking) — written at D9; this ERD intentionally supports both. Also decide at D9 between persisting `PENDING → CANCELLED` on reservation failure (`REQUIRES_NEW`) vs full transaction rollback + `409 Conflict` (W2).
+- **ADR-004** — resolved 2026-12-20 ([004-inventory-reservation-strategy.md](../adr/004-inventory-reservation-strategy.md)): atomic conditional `UPDATE` (`version = version + 1`, `productId ASC` ordering) and full rollback + `409 Conflict` preserving the cart on reservation failure (`PENDING → CANCELLED` retained for Phase 1/4).
 - `users` table details beyond the skeleton — D13 (+ ADR-006).
 - Multi-location stock, partial fulfillment, delivery slots — Phase 2/3 per requirements §7 backlog.

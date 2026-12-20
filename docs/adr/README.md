@@ -13,6 +13,6 @@ Each ADR: `NNN-short-title.md` with **Status** (proposed / accepted / deprecated
 | [001](001-modular-monolith.md) | Modular Monolith (Spring Modulith) | accepted | 2026-11-29 |
 | [002](002-postgresql-primary-database.md) | PostgreSQL as primary database | accepted | 2026-11-29 |
 | [003](003-module-boundaries-and-data-ownership.md) | Module boundaries & data ownership | accepted | 2026-11-29 |
-| 004 | Inventory reservation strategy (conditional update vs optimistic locking) | planned — **D9** | — |
+| [004](004-inventory-reservation-strategy.md) | Inventory reservation strategy (conditional update vs optimistic locking) | accepted | 2026-12-20 |
 | 005 | Event publishing (outbox pattern) | planned — Phase 4 | — |
 | 006 | Authentication & authorization | planned — **D13** | — |
