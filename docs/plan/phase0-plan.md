@@ -48,7 +48,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ✅ 2026-12-15 |
 | 2026-12-08 | Tue | **D8: Order implementation** — Order/OrderItem/StatusHistory, place-order API | Order submission | ✅ 2026-12-18 |
 | 2026-12-10 | Thu | **D9: Transaction & locking** — atomic stock reservation (conditional update first; document optimistic vs pessimistic trade-off) → ADR-004 | Stock reservation works | ✅ 2026-12-20 |
-| 2026-12-11 | Fri | **D10: Concurrency test** — two simultaneous orders for the last item → exactly one succeeds; written as a failing-then-fixed test | Overselling prevented (tested) | ⏳ |
+| 2026-12-11 | Fri | **D10: Concurrency test** — two simultaneous orders for the last item → exactly one succeeds; written as a failing-then-fixed test | Overselling prevented (tested) | ✅ 2026-12-20 |
 | 2026-12-12 | Sat | **D11: Next.js Customer Store** — product list, cart, order form | First UI | ⏳ |
 | 2026-12-13 | Sun | **D12: Frontend ↔ Backend integration** — full order flow from UI | Complete order flow | ⏳ |
 | 2026-12-14 | Mon | **D13: Security & validation** — auth skeleton (customer login), request validation, basic authorization | First access control | ⏳ |
@@ -68,7 +68,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 - [x] Catalog API (products, categories)
 - [x] Inventory API (stock, reservation)
 - [x] Order API (place order, status)
-- [ ] **Atomic stock reservation** — concurrent double-order test passes
+- [x] **Atomic stock reservation** — concurrent double-order test passes
 - [ ] Next.js Customer Store (basic): browse → cart → place order
 - [ ] Integration tests for the main flows
 - [x] ADR-001…003 written ([`docs/adr/`](../adr/README.md))
