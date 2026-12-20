@@ -25,6 +25,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-grocerflow}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-grocerflow}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-grocerflow}
+      GROCERFLOW_JWT_SECRET: ${GROCERFLOW_JWT_SECRET:-dev-only-grocerflow-jwt-secret-change-in-production-32bytes-min}
     ports:
       - "${APP_PORT:-8080}:8080"
     healthcheck:

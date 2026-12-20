@@ -33,3 +33,11 @@ WHERE p.sku IN ('SKU-APPLE-001', 'SKU-MILK-001', 'SKU-EGGS-001', 'SKU-BREAD-001'
   AND NOT EXISTS (
       SELECT 1 FROM stock_movements sm WHERE sm.reference = 'INIT:' || p.sku
   );
+
+-- Dev-only demo accounts (BCrypt hashes generated with Spring Security BCryptPasswordEncoder)
+-- customer@grocerflow.local / Password123! (CUSTOMER)
+-- admin@grocerflow.local    / AdminPass123! (ADMIN)
+INSERT INTO users (email, username, password_hash, full_name, role) VALUES
+    ('customer@grocerflow.local', 'customer', '$2a$10$0Hzoq0TEdh9CWci6E3H/2.r8B.0.IckLbl/H7FFQRr4WYlg9eC/z.', 'Demo Customer', 'CUSTOMER'),
+    ('admin@grocerflow.local', 'admin', '$2a$10$2O7pZzHfIaS578eOrjenjuzqvnF7f200wKxobKeIzKu3iBOfJyAUi', 'Store Admin', 'ADMIN')
+ON CONFLICT (email) DO NOTHING;
