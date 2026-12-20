@@ -4,6 +4,8 @@ import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -41,6 +43,37 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
         mockMvc.perform(get("/api/v1/categories"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[*].name", hasItem("Fresh Produce")));
+    }
+
+    @Test
+    void categoryCreate_concurrentCaseVariants_onlyOneSucceeds() throws Exception {
+        String admin = adminToken();
+
+        List<MvcResult> results = runConcurrently(
+            () -> mockMvc.perform(post("/api/v1/categories")
+                    .with(bearer(admin))
+                    .contentType(APPLICATION_JSON)
+                    .content("""
+                        {"name": "Beverages"}
+                        """))
+                .andReturn(),
+            () -> mockMvc.perform(post("/api/v1/categories")
+                    .with(bearer(admin))
+                    .contentType(APPLICATION_JSON)
+                    .content("""
+                        {"name": "beverages"}
+                        """))
+                .andReturn()
+        );
+
+        List<Integer> statuses = results.stream().map(r -> r.getResponse().getStatus()).sorted().toList();
+        assertThat(statuses).containsExactly(201, 409);
+
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM categories WHERE LOWER(name) = 'beverages'",
+            Integer.class
+        );
+        assertThat(count).isEqualTo(1);
     }
 
     @Test
@@ -252,30 +285,18 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                 .content("""
                     {
                       "categoryId": %d,
-                      "sku": "MILK-001",
+                      "sku": "CHANGED-999",
                       "name": "Organic Milk 1L",
                       "description": "Updated organic milk",
                       "unitPrice": 2.95
                     }
                     """.formatted(bakeryId)))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.sku").value("MILK-001"))
             .andExpect(jsonPath("$.categoryId").value(bakeryId))
             .andExpect(jsonPath("$.categoryName").value("Bakery"))
             .andExpect(jsonPath("$.name").value("Organic Milk 1L"))
             .andExpect(jsonPath("$.unitPrice").value(2.95));
-
-        mockMvc.perform(put("/api/v1/products/{id}", milkId)
-                .with(bearer(admin))
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {
-                      "categoryId": %d,
-                      "sku": "BREAD-001",
-                      "name": "Conflict SKU",
-                      "unitPrice": 1.00
-                    }
-                    """.formatted(bakeryId)))
-            .andExpect(status().isConflict());
 
         mockMvc.perform(put("/api/v1/products/999999")
                 .with(bearer(admin))
@@ -283,7 +304,6 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                 .content("""
                     {
                       "categoryId": %d,
-                      "sku": "NOPE-001",
                       "name": "Missing",
                       "unitPrice": 1.00
                     }
@@ -296,7 +316,6 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                 .content("""
                     {
                       "categoryId": 999999,
-                      "sku": "MILK-001",
                       "name": "Missing Cat",
                       "unitPrice": 1.00
                     }

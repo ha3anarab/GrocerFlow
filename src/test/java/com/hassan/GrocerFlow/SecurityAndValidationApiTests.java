@@ -230,7 +230,7 @@ class SecurityAndValidationApiTests extends IntegrationTestSupport {
                 .with(bearer(customer.token()))
                 .contentType(APPLICATION_JSON)
                 .content("""
-                    {"categoryId": %d, "sku": "BREAD-RBAC", "name": "Hacked", "unitPrice": 0.01}
+                    {"categoryId": %d, "name": "Hacked", "unitPrice": 0.01}
                     """.formatted(catId)))
             .andExpect(status().isForbidden());
 

@@ -69,13 +69,7 @@ public class ProductService {
         Product product = getRequiredProduct(id);
         Category category = categoryService.getRequiredCategory(request.categoryId());
 
-        String normalizedSku = request.sku().trim();
-        if (productRepository.existsBySkuAndIdNot(normalizedSku, id)) {
-            throw new ConflictException("Product SKU already exists: " + normalizedSku);
-        }
-
         product.changeCategory(category);
-        product.changeSku(normalizedSku);
         product.updateDetails(request.name().trim(), request.description());
         product.changePrice(request.unitPrice());
 

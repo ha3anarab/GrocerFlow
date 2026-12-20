@@ -3,6 +3,7 @@ package com.hassan.GrocerFlow.ordering.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.hassan.GrocerFlow.shared.BadRequestException;
 import com.hassan.GrocerFlow.shared.ConflictException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -91,5 +92,18 @@ class OrderStateMachineTests {
             .isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> cancelled.cancel("double cancel"))
             .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void createPending_rejectsTotalAmountExceedingStoragePrecision() {
+        BigDecimal maxPrice = new BigDecimal("99999999.99");
+        assertThatThrownBy(() -> Order.createPending(
+            "idem-key-overflow",
+            1L,
+            List.of(
+                new Order.OrderLineSpec(1L, 99, maxPrice),
+                new Order.OrderLineSpec(2L, 99, maxPrice)
+            )
+        )).isInstanceOf(BadRequestException.class);
     }
 }

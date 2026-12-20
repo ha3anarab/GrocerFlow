@@ -11,8 +11,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     boolean existsBySku(String sku);
 
-    boolean existsBySkuAndIdNot(String sku, Long id);
-
     @Query("select p from Product p join fetch p.category where p.active = true order by p.id")
     List<Product> findAllActiveWithCategory();
 

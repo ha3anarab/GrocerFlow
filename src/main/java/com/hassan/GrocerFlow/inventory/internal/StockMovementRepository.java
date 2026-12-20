@@ -9,7 +9,4 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
 
     @Query("select m from StockMovement m join fetch m.stock where m.productId = :productId order by m.occurredAt desc, m.id desc")
     List<StockMovement> findByProductIdWithStockOrderByOccurredAtDescIdDesc(Long productId);
-
-    @Query("select coalesce(sum(m.quantityDelta), 0) from StockMovement m where m.productId = :productId")
-    int sumQuantityDeltaByProductId(Long productId);
 }

@@ -36,7 +36,7 @@ public class CartService {
 
     @Transactional
     public CartResponse addItem(UUID cartId, AddCartItemRequest request, AuthenticatedUser currentUser) {
-        Cart cart = getRequiredOwnedCart(cartId, currentUser);
+        Cart cart = getRequiredOwnedCartForUpdate(cartId, currentUser);
         ProductSummary product = getRequiredActiveProduct(request.productId());
         cart.addOrIncrementItem(product.id(), request.quantity(), product.unitPrice());
         Cart saved = cartRepository.saveAndFlush(cart);
@@ -50,7 +50,7 @@ public class CartService {
         UpdateCartItemRequest request,
         AuthenticatedUser currentUser
     ) {
-        Cart cart = getRequiredOwnedCart(cartId, currentUser);
+        Cart cart = getRequiredOwnedCartForUpdate(cartId, currentUser);
         ProductSummary product = getRequiredActiveProduct(productId);
         cart.updateItemQuantity(product.id(), request.quantity(), product.unitPrice());
         Cart saved = cartRepository.saveAndFlush(cart);
@@ -59,7 +59,7 @@ public class CartService {
 
     @Transactional
     public CartResponse removeItem(UUID cartId, Long productId, AuthenticatedUser currentUser) {
-        Cart cart = getRequiredOwnedCart(cartId, currentUser);
+        Cart cart = getRequiredOwnedCartForUpdate(cartId, currentUser);
         cart.removeItem(productId);
         Cart saved = cartRepository.saveAndFlush(cart);
         return CartResponse.from(saved);
@@ -67,6 +67,15 @@ public class CartService {
 
     private Cart getRequiredOwnedCart(UUID cartId, AuthenticatedUser currentUser) {
         Cart cart = cartRepository.findByIdWithItems(cartId)
+            .orElseThrow(() -> new ResourceNotFoundException("Cart not found: " + cartId));
+        if (!Objects.equals(cart.getCustomerId(), currentUser.id())) {
+            throw new ForbiddenException("You do not have access to this cart");
+        }
+        return cart;
+    }
+
+    private Cart getRequiredOwnedCartForUpdate(UUID cartId, AuthenticatedUser currentUser) {
+        Cart cart = cartRepository.findByIdForUpdate(cartId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found: " + cartId));
         if (!Objects.equals(cart.getCustomerId(), currentUser.id())) {
             throw new ForbiddenException("You do not have access to this cart");

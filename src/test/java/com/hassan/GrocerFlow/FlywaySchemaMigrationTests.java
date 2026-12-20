@@ -163,4 +163,14 @@ class FlywaySchemaMigrationTests {
                 )
         ).isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    @Test
+    @Transactional
+    void rejectsDuplicateCategoryNameIgnoringCase() {
+        jdbcTemplate.update("INSERT INTO categories (name) VALUES (?)", "Dairy");
+
+        assertThatThrownBy(() ->
+                jdbcTemplate.update("INSERT INTO categories (name) VALUES (?)", "dairy")
+        ).isInstanceOf(DataIntegrityViolationException.class);
+    }
 }

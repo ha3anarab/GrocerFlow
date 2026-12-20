@@ -31,7 +31,7 @@ public class Product extends AuditableEntity {
     @JoinColumn(name = "category_id", nullable = false)
     private Category category;
 
-    @Column(nullable = false, unique = true, length = 50)
+    @Column(nullable = false, unique = true, updatable = false, length = 50)
     private String sku;
 
     @Column(nullable = false, length = 200)
@@ -49,7 +49,10 @@ public class Product extends AuditableEntity {
     @Builder
     private Product(Category category, String sku, String name, String description, BigDecimal unitPrice) {
         changeCategory(category);
-        changeSku(sku);
+        if (sku == null || sku.isBlank()) {
+            throw new IllegalArgumentException("Product SKU must not be blank");
+        }
+        this.sku = sku;
         updateDetails(name, description);
         changePrice(unitPrice);
         this.active = true;
@@ -57,13 +60,6 @@ public class Product extends AuditableEntity {
 
     void changeCategory(Category category) {
         this.category = Objects.requireNonNull(category, "Category must not be null");
-    }
-
-    void changeSku(String sku) {
-        if (sku == null || sku.isBlank()) {
-            throw new IllegalArgumentException("Product SKU must not be blank");
-        }
-        this.sku = sku;
     }
 
     void updateDetails(String name, String description) {

@@ -131,4 +131,61 @@ class StockReservationTests extends IntegrationTestSupport {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class)).isEqualTo(1);
         assertLedgerInvariant(avocadoId, 2);
     }
+
+    @Test
+    void placeOrder_failureAfterReservation_rollsBackStockMovementsReservationsAndOrder() throws Exception {
+        AuthSession customer = registerCustomer("res4@grocerflow.local", "res_four", DEFAULT_PASSWORD, "Res Four");
+        long catId = createCategory("Pantry");
+        long oliveOilId = createProduct(catId, "OIL-RB-001", "Olive Oil", "9.50");
+        initializeStock(oliveOilId, 10);
+
+        String cartId = createCart(customer.token());
+        addItem(customer.token(), cartId, oliveOilId, 3);
+
+        jdbcTemplate.execute("""
+            CREATE OR REPLACE FUNCTION fail_confirmed_history() RETURNS TRIGGER AS $$
+            BEGIN
+                IF NEW.status = 'CONFIRMED' THEN
+                    RAISE EXCEPTION 'Simulated post-reservation failure' USING ERRCODE = '23514';
+                END IF;
+                RETURN NEW;
+            END;
+            $$ LANGUAGE plpgsql;
+            """);
+        jdbcTemplate.execute("""
+            CREATE TRIGGER trg_fail_confirmed_history
+            BEFORE INSERT ON order_status_history
+            FOR EACH ROW EXECUTE FUNCTION fail_confirmed_history();
+            """);
+
+        try {
+            mockMvc.perform(post("/api/v1/orders")
+                    .with(bearer(customer.token()))
+                    .contentType(APPLICATION_JSON)
+                    .content("""
+                        {"cartId": "%s", "idempotencyKey": "%s"}
+                        """.formatted(cartId, UUID.randomUUID())))
+                .andExpect(status().isConflict());
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS trg_fail_confirmed_history ON order_status_history");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_confirmed_history()");
+        }
+
+        mockMvc.perform(get("/api/v1/inventory/{productId}", oliveOilId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quantityOnHand").value(10))
+            .andExpect(jsonPath("$.version").value(0));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE type = 'OUT'", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_items", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_status_history", Integer.class)).isZero();
+        assertLedgerInvariant(oliveOilId, 10);
+
+        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId)
+                .with(bearer(customer.token())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(1)));
+    }
 }

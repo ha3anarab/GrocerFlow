@@ -28,12 +28,15 @@ class OrderingApiTests extends IntegrationTestSupport {
         long butterId = createProduct(catId, "BUTTER-001", "Salted Butter", "4.00");
 
         String cartId = createCart(customer.token());
+        jdbcTemplate.update(
+            "UPDATE carts SET updated_at = now() - interval '10 seconds' WHERE id = ?::uuid",
+            cartId
+        );
         MvcResult initialCart = mockMvc.perform(get("/api/v1/carts/{cartId}", cartId)
                 .with(bearer(customer.token())))
             .andExpect(status().isOk())
             .andReturn();
         Instant initialUpdatedAt = Instant.parse(JsonPath.read(initialCart.getResponse().getContentAsString(), "$.updatedAt"));
-        Thread.sleep(20);
 
         // Add milk qty 2 -> subtotal 5.00, updatedAt advances
         mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
@@ -173,7 +176,6 @@ class OrderingApiTests extends IntegrationTestSupport {
                 .content("""
                     {
                       "categoryId": %d,
-                      "sku": "BREAD-001",
                       "name": "Sourdough",
                       "unitPrice": 4.25
                     }
@@ -214,7 +216,6 @@ class OrderingApiTests extends IntegrationTestSupport {
                 .content("""
                     {
                       "categoryId": %d,
-                      "sku": "BREAD-001",
                       "name": "Sourdough",
                       "unitPrice": 9.99
                     }
@@ -570,5 +571,71 @@ class OrderingApiTests extends IntegrationTestSupport {
         Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
         assertThat(reservationCount).isEqualTo(1);
         assertLedgerInvariant(milkId, 0);
+    }
+
+    @Test
+    void addItem_concurrentIncrementsOnSameCart_noLostUpdates() throws Exception {
+        AuthSession customer = registerCustomer("cart-race@grocerflow.local", "cart_race", DEFAULT_PASSWORD, "Cart Race");
+        long catId = createCategory("Produce");
+        long pearId = createProduct(catId, "PEAR-RACE", "Conference Pear", "1.25");
+        String cartId = createCart(customer.token());
+
+        String payload = """
+            {"productId": %d, "quantity": 1}
+            """.formatted(pearId);
+
+        List<MvcResult> results = runConcurrently(List.of(
+            () -> mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
+                .with(bearer(customer.token())).contentType(APPLICATION_JSON).content(payload)).andReturn(),
+            () -> mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
+                .with(bearer(customer.token())).contentType(APPLICATION_JSON).content(payload)).andReturn(),
+            () -> mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
+                .with(bearer(customer.token())).contentType(APPLICATION_JSON).content(payload)).andReturn(),
+            () -> mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
+                .with(bearer(customer.token())).contentType(APPLICATION_JSON).content(payload)).andReturn()
+        ));
+
+        assertThat(results.stream().map(r -> r.getResponse().getStatus()).toList())
+            .containsOnly(200);
+
+        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId)
+                .with(bearer(customer.token())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(1)))
+            .andExpect(jsonPath("$.items[0].quantity").value(4))
+            .andExpect(jsonPath("$.subtotal").value(5.00));
+    }
+
+    @Test
+    void placeOrder_totalAmountExceedingStoragePrecision_returns400AndPreservesCart() throws Exception {
+        AuthSession customer = registerCustomer("overflow@grocerflow.local", "overflow_user", DEFAULT_PASSWORD, "Overflow User");
+        long catId = createCategory("Luxury");
+        long item1 = createProduct(catId, "LUX-1", "Luxury Item 1", "99999999.99");
+        long item2 = createProduct(catId, "LUX-2", "Luxury Item 2", "99999999.99");
+        initializeStock(item1, 100);
+        initializeStock(item2, 100);
+
+        String cartId = createCart(customer.token());
+        addItem(customer.token(), cartId, item1, 99);
+        addItem(customer.token(), cartId, item2, 99);
+
+        mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(customer.token()))
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"cartId": "%s", "idempotencyKey": "%s"}
+                    """.formatted(cartId, UUID.randomUUID())))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.title").value("Bad Request"));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class)).isZero();
+        assertLedgerInvariant(item1, 100);
+        assertLedgerInvariant(item2, 100);
+
+        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId)
+                .with(bearer(customer.token())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(2)));
     }
 }

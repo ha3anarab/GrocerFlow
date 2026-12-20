@@ -1,5 +1,6 @@
 package com.hassan.GrocerFlow.ordering.internal;
 
+import com.hassan.GrocerFlow.shared.BadRequestException;
 import com.hassan.GrocerFlow.shared.ConflictException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -34,6 +35,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Order {
+
+    static final BigDecimal MAX_TOTAL_AMOUNT = new BigDecimal("9999999999.99");
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -94,7 +97,11 @@ public class Order {
             this.items.add(item);
             total = total.add(item.lineTotal());
         }
-        this.totalAmount = total.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal scaledTotal = total.setScale(2, RoundingMode.HALF_UP);
+        if (scaledTotal.compareTo(MAX_TOTAL_AMOUNT) > 0) {
+            throw new BadRequestException("Order total exceeds maximum supported amount of " + MAX_TOTAL_AMOUNT);
+        }
+        this.totalAmount = scaledTotal;
         this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.PENDING, "ORDER_CREATED", Instant.now()));
     }
 

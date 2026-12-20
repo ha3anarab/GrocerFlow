@@ -54,9 +54,6 @@ public class InventoryService implements InventoryApi {
         );
         if (request.initialQuantity() > 0) {
             String initReference = "INIT:" + product.sku();
-            if (initReference.length() > 100) {
-                initReference = initReference.substring(0, 100);
-            }
             stockMovementRepository.save(
                 StockMovement.builder()
                     .stock(saved)
