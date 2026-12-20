@@ -1,64 +1,22 @@
 package com.hassan.GrocerFlow;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MvcResult;
+
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
-@Import(TestcontainersConfiguration.class)
-@SpringBootTest
-class OrderingApiTests {
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-    @Autowired
-    private WebApplicationContext webApplicationContext;
-
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    private MockMvc mockMvc;
-
-    @BeforeEach
-    void setUp() {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
-        cleanDatabase();
-    }
-
-    @AfterEach
-    void cleanDatabase() {
-        jdbcTemplate.execute(
-            "TRUNCATE TABLE order_status_history, order_items, orders, cart_items, carts, reservations, stock_movements, stock, products, categories RESTART IDENTITY CASCADE"
-        );
-    }
+class OrderingApiTests extends IntegrationTestSupport {
 
     @Test
     void cartLifecycle_createAddIncrementUpdateRemoveAndErrorCases() throws Exception {
@@ -554,108 +512,5 @@ class OrderingApiTests {
         Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
         assertThat(reservationCount).isEqualTo(1);
         assertLedgerInvariant(milkId, 0);
-    }
-
-    private List<MvcResult> runConcurrently(Callable<MvcResult> task1, Callable<MvcResult> task2) throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            List<Callable<MvcResult>> tasks = List.of(task1, task2);
-            List<Future<MvcResult>> futures = new ArrayList<>();
-            for (Callable<MvcResult> task : tasks) {
-                futures.add(executor.submit(() -> {
-                    ready.countDown();
-                    if (!start.await(5, TimeUnit.SECONDS)) {
-                        throw new IllegalStateException("Timed out waiting for concurrent start");
-                    }
-                    return task.call();
-                }));
-            }
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-
-            List<MvcResult> results = new ArrayList<>();
-            for (Future<MvcResult> future : futures) {
-                results.add(future.get(15, TimeUnit.SECONDS));
-            }
-            return results;
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    private long createCategory(String name) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/categories")
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"name": "%s"}
-                    """.formatted(name)))
-            .andExpect(status().isCreated())
-            .andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
-    }
-
-    private long createProduct(long categoryId, String sku, String name, String unitPrice) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/products")
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"categoryId": %d, "sku": "%s", "name": "%s", "unitPrice": %s}
-                    """.formatted(categoryId, sku, name, unitPrice)))
-            .andExpect(status().isCreated())
-            .andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
-    }
-
-    private String createCart(Long customerId) throws Exception {
-        String body = (customerId == null) ? "{}" : "{\"customerId\": " + customerId + "}";
-        MvcResult result = mockMvc.perform(post("/api/v1/carts")
-                .contentType(APPLICATION_JSON)
-                .content(body))
-            .andExpect(status().isCreated())
-            .andReturn();
-        return JsonPath.read(result.getResponse().getContentAsString(), "$.id");
-    }
-
-    private void addItem(String cartId, long productId, int quantity) throws Exception {
-        mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"productId": %d, "quantity": %d}
-                    """.formatted(productId, quantity)))
-            .andExpect(status().isOk());
-    }
-
-    private void initializeStock(long productId, int initialQuantity) throws Exception {
-        mockMvc.perform(post("/api/v1/inventory")
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"productId": %d, "initialQuantity": %d}
-                    """.formatted(productId, initialQuantity)))
-            .andExpect(status().isCreated());
-    }
-
-    private void assertLedgerInvariant(long productId, int expectedQuantity) {
-        Integer deltaSum = jdbcTemplate.queryForObject(
-            "SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements WHERE product_id = ?",
-            Integer.class,
-            productId
-        );
-        Integer quantityOnHand = jdbcTemplate.queryForObject(
-            "SELECT quantity_on_hand FROM stock WHERE product_id = ?",
-            Integer.class,
-            productId
-        );
-        assertThat(quantityOnHand).isEqualTo(expectedQuantity);
-        assertThat(deltaSum).isEqualTo(expectedQuantity);
-    }
-
-    private void placeOrder(String cartId, String idempotencyKey) throws Exception {
-        mockMvc.perform(post("/api/v1/orders")
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"cartId": "%s", "idempotencyKey": "%s"}
-                    """.formatted(cartId, idempotencyKey)))
-            .andExpect(status().isCreated());
     }
 }

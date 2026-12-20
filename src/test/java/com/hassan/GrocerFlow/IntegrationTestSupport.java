@@ -1,0 +1,167 @@
+package com.hassan.GrocerFlow;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+abstract class IntegrationTestSupport {
+
+    @Autowired
+    protected WebApplicationContext webApplicationContext;
+
+    @Autowired
+    protected JdbcTemplate jdbcTemplate;
+
+    protected MockMvc mockMvc;
+
+    @BeforeEach
+    void setUpIntegrationTest() {
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        cleanDatabase();
+    }
+
+    @AfterEach
+    void cleanDatabase() {
+        jdbcTemplate.execute(
+            "TRUNCATE TABLE order_status_history, order_items, orders, cart_items, carts, reservations, stock_movements, stock, products, categories RESTART IDENTITY CASCADE"
+        );
+    }
+
+    protected long createCategory(String name) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/categories")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"name": "%s"}
+                    """.formatted(name)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+    }
+
+    protected long createProduct(long categoryId, String sku, String name, String unitPrice) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/products")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"categoryId": %d, "sku": "%s", "name": "%s", "unitPrice": %s}
+                    """.formatted(categoryId, sku, name, unitPrice)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+    }
+
+    protected void initializeStock(long productId, int initialQuantity) throws Exception {
+        mockMvc.perform(post("/api/v1/inventory")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"productId": %d, "initialQuantity": %d}
+                    """.formatted(productId, initialQuantity)))
+            .andExpect(status().isCreated());
+    }
+
+    protected String createCart(Long customerId) throws Exception {
+        String body = (customerId == null) ? "{}" : "{\"customerId\": " + customerId + "}";
+        MvcResult result = mockMvc.perform(post("/api/v1/carts")
+                .contentType(APPLICATION_JSON)
+                .content(body))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+    }
+
+    protected void addItem(String cartId, long productId, int quantity) throws Exception {
+        mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"productId": %d, "quantity": %d}
+                    """.formatted(productId, quantity)))
+            .andExpect(status().isOk());
+    }
+
+    protected MvcResult placeOrderRaw(String cartId, String idempotencyKey) throws Exception {
+        return mockMvc.perform(post("/api/v1/orders")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"cartId": "%s", "idempotencyKey": "%s"}
+                    """.formatted(cartId, idempotencyKey)))
+            .andReturn();
+    }
+
+    protected void placeOrder(String cartId, String idempotencyKey) throws Exception {
+        mockMvc.perform(post("/api/v1/orders")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"cartId": "%s", "idempotencyKey": "%s"}
+                    """.formatted(cartId, idempotencyKey)))
+            .andExpect(status().isCreated());
+    }
+
+    protected void assertLedgerInvariant(long productId, int expectedQuantity) {
+        Integer deltaSum = jdbcTemplate.queryForObject(
+            "SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements WHERE product_id = ?",
+            Integer.class,
+            productId
+        );
+        Integer quantityOnHand = jdbcTemplate.queryForObject(
+            "SELECT quantity_on_hand FROM stock WHERE product_id = ?",
+            Integer.class,
+            productId
+        );
+        assertThat(quantityOnHand).isEqualTo(expectedQuantity);
+        assertThat(deltaSum).isEqualTo(expectedQuantity);
+    }
+
+    protected <T> List<T> runConcurrently(List<Callable<T>> tasks) throws Exception {
+        if (tasks == null || tasks.isEmpty()) {
+            throw new IllegalArgumentException("Tasks must not be empty");
+        }
+        ExecutorService executor = Executors.newFixedThreadPool(tasks.size());
+        CountDownLatch ready = new CountDownLatch(tasks.size());
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<T>> futures = new ArrayList<>(tasks.size());
+            for (Callable<T> task : tasks) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Timed out waiting for concurrent start");
+                    }
+                    return task.call();
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            List<T> results = new ArrayList<>(tasks.size());
+            for (Future<T> future : futures) {
+                results.add(future.get(30, TimeUnit.SECONDS));
+            }
+            return results;
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    protected <T> List<T> runConcurrently(Callable<T> task1, Callable<T> task2) throws Exception {
+        return runConcurrently(List.of(task1, task2));
+    }
+}

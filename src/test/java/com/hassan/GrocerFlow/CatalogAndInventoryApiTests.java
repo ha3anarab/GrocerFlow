@@ -1,51 +1,18 @@
 package com.hassan.GrocerFlow;
 
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MvcResult;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.jayway.jsonpath.JsonPath;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
-
-@Import(TestcontainersConfiguration.class)
-@SpringBootTest
-class CatalogAndInventoryApiTests {
-
-    @Autowired
-    private WebApplicationContext webApplicationContext;
-
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    private MockMvc mockMvc;
-
-    @BeforeEach
-    void setUp() {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
-        cleanDatabase();
-    }
-
-    @AfterEach
-    void cleanDatabase() {
-        jdbcTemplate.execute("TRUNCATE TABLE reservations, stock_movements, stock, products, categories RESTART IDENTITY CASCADE");
-    }
+class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void categoryLifecycle_createListAndDuplicateConflict() throws Exception {
@@ -510,27 +477,5 @@ class CatalogAndInventoryApiTests {
 
         mockMvc.perform(get("/api/v1/inventory/999999/movements"))
             .andExpect(status().isNotFound());
-    }
-
-    private long createCategory(String name) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/categories")
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"name": "%s"}
-                    """.formatted(name)))
-            .andExpect(status().isCreated())
-            .andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
-    }
-
-    private long createProduct(long categoryId, String sku, String name, String unitPrice) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/products")
-                .contentType(APPLICATION_JSON)
-                .content("""
-                    {"categoryId": %d, "sku": "%s", "name": "%s", "unitPrice": %s}
-                    """.formatted(categoryId, sku, name, unitPrice)))
-            .andExpect(status().isCreated())
-            .andReturn();
-        return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
     }
 }
