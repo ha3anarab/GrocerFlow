@@ -44,7 +44,7 @@ class CatalogAndInventoryApiTests {
 
     @AfterEach
     void cleanDatabase() {
-        jdbcTemplate.execute("TRUNCATE TABLE stock_movements, stock, products, categories RESTART IDENTITY CASCADE");
+        jdbcTemplate.execute("TRUNCATE TABLE reservations, stock_movements, stock, products, categories RESTART IDENTITY CASCADE");
     }
 
     @Test
