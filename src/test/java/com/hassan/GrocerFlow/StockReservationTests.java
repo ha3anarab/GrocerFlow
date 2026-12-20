@@ -16,20 +16,20 @@ class StockReservationTests extends IntegrationTestSupport {
 
     @Test
     void placeOrder_partialMultiLineInsufficientStock_rollsBackAllAndPreservesCart() throws Exception {
+        AuthSession customer = registerCustomer("res1@grocerflow.local", "res_one", DEFAULT_PASSWORD, "Res One");
         long catId = createCategory("Pantry");
         long pastaId = createProduct(catId, "PASTA-001", "Penne Pasta", "2.00");
         long oilId = createProduct(catId, "OIL-001", "Olive Oil", "8.00");
-        // Lines are reserved in productId ASC order: pasta (smaller id) is decremented first and must be
-        // rolled back when oil (larger id) fails. Guard the assumption so the test cannot silently degrade.
         assertThat(pastaId).isLessThan(oilId);
         initializeStock(pastaId, 10);
         initializeStock(oilId, 2);
 
-        String cartId = createCart(1L);
-        addItem(cartId, pastaId, 3);
-        addItem(cartId, oilId, 5);
+        String cartId = createCart(customer.token());
+        addItem(customer.token(), cartId, pastaId, 3);
+        addItem(customer.token(), cartId, oilId, 5);
 
         mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(customer.token()))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"cartId": "%s", "idempotencyKey": "%s"}
@@ -37,10 +37,8 @@ class StockReservationTests extends IntegrationTestSupport {
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.title").value("Conflict"))
             .andExpect(jsonPath("$.detail").value("Insufficient stock for product " + oilId))
-            // Exact stock levels are business-sensitive and must not leak to clients.
             .andExpect(jsonPath("$.detail").value(not(containsString("available"))));
 
-        // Product A (pasta) must be rolled back completely along with order/items/history/reservations
         mockMvc.perform(get("/api/v1/inventory/{productId}", pastaId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.quantityOnHand").value(10))
@@ -60,21 +58,23 @@ class StockReservationTests extends IntegrationTestSupport {
         assertLedgerInvariant(pastaId, 10);
         assertLedgerInvariant(oilId, 2);
 
-        // Cart preserved intact so customer can adjust quantities
-        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId))
+        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId)
+                .with(bearer(customer.token())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items", hasSize(2)));
     }
 
     @Test
     void placeOrder_uninitializedStock_returns409AndPreservesCart() throws Exception {
+        AuthSession customer = registerCustomer("res2@grocerflow.local", "res_two", DEFAULT_PASSWORD, "Res Two");
         long catId = createCategory("Bakery");
         long bagelId = createProduct(catId, "BAGEL-001", "Sesame Bagel", "1.80");
 
-        String cartId = createCart(2L);
-        addItem(cartId, bagelId, 1);
+        String cartId = createCart(customer.token());
+        addItem(customer.token(), cartId, bagelId, 1);
 
         mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(customer.token()))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"cartId": "%s", "idempotencyKey": "%s"}
@@ -84,40 +84,43 @@ class StockReservationTests extends IntegrationTestSupport {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class)).isZero();
 
-        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId))
+        mockMvc.perform(get("/api/v1/carts/{cartId}", cartId)
+                .with(bearer(customer.token())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items", hasSize(1)));
     }
 
     @Test
     void placeOrder_retryAfterRestock_succeedsWithSameCartAndIdempotencyKey() throws Exception {
+        String admin = adminToken();
+        AuthSession customer = registerCustomer("res3@grocerflow.local", "res_three", DEFAULT_PASSWORD, "Res Three");
         long catId = createCategory("Produce");
         long avocadoId = createProduct(catId, "AVO-001", "Avocado", "1.50");
         initializeStock(avocadoId, 2);
 
-        String cartId = createCart(3L);
-        addItem(cartId, avocadoId, 5);
+        String cartId = createCart(customer.token());
+        addItem(customer.token(), cartId, avocadoId, 5);
         String idempotencyKey = UUID.randomUUID().toString();
         String payload = """
             {"cartId": "%s", "idempotencyKey": "%s"}
             """.formatted(cartId, idempotencyKey);
 
-        // First attempt fails with 409 and rolls back completely (idempotencyKey NOT locked)
         mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(customer.token()))
                 .contentType(APPLICATION_JSON)
                 .content(payload))
             .andExpect(status().isConflict());
 
-        // Restock +5 -> total 7
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", avocadoId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "IN", "quantityDelta": 5, "reference": "MANUAL:restock"}
                     """))
             .andExpect(status().isCreated());
 
-        // Retry with same cart and idempotencyKey -> 201 Created CONFIRMED
         mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(customer.token()))
                 .contentType(APPLICATION_JSON)
                 .content(payload))
             .andExpect(status().isCreated())

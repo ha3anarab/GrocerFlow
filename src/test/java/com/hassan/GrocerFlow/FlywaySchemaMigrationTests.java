@@ -27,7 +27,7 @@ class FlywaySchemaMigrationTests {
     }
 
     @Test
-    void phase0TablesExistWithoutUsersOrDevSeed() {
+    void phase0TablesIncludingUsersExistWithoutDevSeed() {
         List<String> tables = jdbcTemplate.queryForList(
                 """
                 SELECT table_name
@@ -39,6 +39,7 @@ class FlywaySchemaMigrationTests {
         );
 
         assertThat(tables).contains(
+                "users",
                 "categories",
                 "products",
                 "stock",
@@ -50,10 +51,54 @@ class FlywaySchemaMigrationTests {
                 "order_items",
                 "order_status_history"
         );
-        assertThat(tables).doesNotContain("users");
 
         Integer categoryCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM categories", Integer.class);
+        Integer userCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
         assertThat(categoryCount).isZero();
+        assertThat(userCount).isZero();
+    }
+
+    @Test
+    @Transactional
+    void rejectsInvalidUserRole() {
+        assertThatThrownBy(() ->
+                jdbcTemplate.update(
+                        "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, ?, ?, ?)",
+                        "bad@grocerflow.local", "badrole", "hash", "Bad Role", "SUPERADMIN"
+                )
+        ).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    void rejectsDuplicateUserEmail() {
+        jdbcTemplate.update(
+                "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'CUSTOMER')",
+                "dup@grocerflow.local", "dupuser", "hash", "Dup User"
+        );
+
+        assertThatThrownBy(() ->
+                jdbcTemplate.update(
+                        "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'CUSTOMER')",
+                        "dup@grocerflow.local", "otheruser", "hash", "Dup Email"
+                )
+        ).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    void rejectsDuplicateUsername() {
+        jdbcTemplate.update(
+                "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'CUSTOMER')",
+                "dup2@grocerflow.local", "dupuser2", "hash", "Dup User"
+        );
+
+        assertThatThrownBy(() ->
+                jdbcTemplate.update(
+                        "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'CUSTOMER')",
+                        "other2@grocerflow.local", "dupuser2", "hash", "Dup Username"
+                )
+        ).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

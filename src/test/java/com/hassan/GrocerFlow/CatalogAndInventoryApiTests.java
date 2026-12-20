@@ -16,11 +16,13 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void categoryLifecycle_createListAndDuplicateConflict() throws Exception {
+        String admin = adminToken();
         String body = """
             {"name": "Fresh Produce", "description": "Fruits and vegetables"}
             """;
 
         mockMvc.perform(post("/api/v1/categories")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(body))
             .andExpect(status().isCreated())
@@ -30,10 +32,12 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.updatedAt").isNotEmpty());
 
         mockMvc.perform(post("/api/v1/categories")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(body))
             .andExpect(status().isConflict());
 
+        // Public catalog read
         mockMvc.perform(get("/api/v1/categories"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[*].name", hasItem("Fresh Produce")));
@@ -41,6 +45,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void productLifecycle_createFilterGetAndErrorCases() throws Exception {
+        String admin = adminToken();
         long dairyId = createCategory("Dairy & Eggs");
         long bakeryId = createCategory("Bakery");
 
@@ -55,6 +60,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             """.formatted(dairyId);
 
         MvcResult createdMilk = mockMvc.perform(post("/api/v1/products")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(milkJson))
             .andExpect(status().isCreated())
@@ -79,18 +85,21 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             """.formatted(bakeryId);
 
         mockMvc.perform(post("/api/v1/products")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(breadJson))
             .andExpect(status().isCreated());
 
         // Duplicate SKU -> 409
         mockMvc.perform(post("/api/v1/products")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(milkJson))
             .andExpect(status().isConflict());
 
         // Missing category -> 404
         mockMvc.perform(post("/api/v1/products")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {
@@ -102,7 +111,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                     """))
             .andExpect(status().isNotFound());
 
-        // List all & filter by categoryId
+        // Public catalog reads
         mockMvc.perform(get("/api/v1/products"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[*].sku", hasItem("MILK-1L-001")))
@@ -113,7 +122,6 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$", hasSize(1)))
             .andExpect(jsonPath("$[0].sku").value("MILK-1L-001"));
 
-        // Get by id & missing id
         mockMvc.perform(get("/api/v1/products/{id}", milkId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.name").value("Whole Milk 1L"));
@@ -124,6 +132,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void inventoryLifecycle_initializeGetAndErrorCases() throws Exception {
+        String admin = adminToken();
         long categoryId = createCategory("Beverages");
         long productId = createProduct(categoryId, "JUICE-001", "Orange Juice", "3.20");
 
@@ -132,6 +141,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             """.formatted(productId);
 
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(initJson))
             .andExpect(status().isCreated())
@@ -140,18 +150,21 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.version").value(0))
             .andExpect(jsonPath("$.updatedAt").isNotEmpty());
 
+        // Public stock read
         mockMvc.perform(get("/api/v1/inventory/{productId}", productId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.quantityOnHand").value(25));
 
         // Duplicate initialization -> 409
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content(initJson))
             .andExpect(status().isConflict());
 
         // Non-existent product -> 404 (ADR-003 cross-module check)
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": 999999, "initialQuantity": 10}
@@ -161,7 +174,10 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void validationErrors_returnBadRequestWithFields() throws Exception {
+        String admin = adminToken();
+
         mockMvc.perform(post("/api/v1/categories")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"name": "   "}
@@ -170,6 +186,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.fields.name").exists());
 
         mockMvc.perform(post("/api/v1/products")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"categoryId": 1, "sku": "BAD-PRICE", "name": "Bad Price", "unitPrice": -1.00}
@@ -178,6 +195,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.fields.unitPrice").exists());
 
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": 1, "initialQuantity": -5}
@@ -188,10 +206,12 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void categoryUpdate_happyPathDuplicateConflictAndNotFound() throws Exception {
+        String admin = adminToken();
         long produceId = createCategory("Produce");
         createCategory("Bakery");
 
         mockMvc.perform(put("/api/v1/categories/{id}", produceId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"name": "Fresh Produce", "description": "Updated description"}
@@ -201,16 +221,16 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.name").value("Fresh Produce"))
             .andExpect(jsonPath("$.description").value("Updated description"));
 
-        // Duplicate name -> 409
         mockMvc.perform(put("/api/v1/categories/{id}", produceId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"name": "bakery", "description": "Conflict"}
                     """))
             .andExpect(status().isConflict());
 
-        // Missing category -> 404
         mockMvc.perform(put("/api/v1/categories/999999")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"name": "Nonexistent"}
@@ -220,13 +240,14 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void productUpdateAndDeactivateReactivate_lifecycleAndFilters() throws Exception {
+        String admin = adminToken();
         long dairyId = createCategory("Dairy");
         long bakeryId = createCategory("Bakery");
         long milkId = createProduct(dairyId, "MILK-001", "Whole Milk", "2.40");
         createProduct(bakeryId, "BREAD-001", "Sourdough", "3.50");
 
-        // Update product (keep same SKU, change category/name/description/price)
         mockMvc.perform(put("/api/v1/products/{id}", milkId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {
@@ -243,8 +264,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.name").value("Organic Milk 1L"))
             .andExpect(jsonPath("$.unitPrice").value(2.95));
 
-        // Duplicate SKU on update -> 409
         mockMvc.perform(put("/api/v1/products/{id}", milkId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {
@@ -256,8 +277,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                     """.formatted(bakeryId)))
             .andExpect(status().isConflict());
 
-        // Missing product -> 404
         mockMvc.perform(put("/api/v1/products/999999")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {
@@ -269,8 +290,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                     """.formatted(bakeryId)))
             .andExpect(status().isNotFound());
 
-        // Missing category -> 404
         mockMvc.perform(put("/api/v1/products/{id}", milkId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {
@@ -282,8 +303,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
                     """))
             .andExpect(status().isNotFound());
 
-        // Deactivate -> excluded from default list, included when includeInactive=true
-        mockMvc.perform(patch("/api/v1/products/{id}/deactivate", milkId))
+        mockMvc.perform(patch("/api/v1/products/{id}/deactivate", milkId)
+                .with(bearer(admin)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(false));
 
@@ -300,8 +321,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(false));
 
-        // Reactivate -> back in default list
-        mockMvc.perform(patch("/api/v1/products/{id}/activate", milkId))
+        mockMvc.perform(patch("/api/v1/products/{id}/activate", milkId)
+                .with(bearer(admin)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(true));
 
@@ -312,32 +333,34 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void stockInitializationAndMovements_enforceLedgerInvariantI2() throws Exception {
+        String admin = adminToken();
         long categoryId = createCategory("Produce");
         long appleId = createProduct(categoryId, "APPLE-001", "Honeycrisp Apples", "4.50");
         long zeroId = createProduct(categoryId, "PEAR-001", "Pears", "3.00");
 
-        // Initialize with 25 -> creates 1 IN movement
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": %d, "initialQuantity": 25}
                     """.formatted(appleId)))
             .andExpect(status().isCreated());
 
-        // Initialize with 0 -> creates 0 movements
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": %d, "initialQuantity": 0}
                     """.formatted(zeroId)))
             .andExpect(status().isCreated());
 
-        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", zeroId))
+        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", zeroId)
+                .with(bearer(admin)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(0)));
 
-        // IN +10 -> 35
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", appleId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "IN", "quantityDelta": 10, "reference": "MANUAL:restock"}
@@ -347,8 +370,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.quantityDelta").value(10))
             .andExpect(jsonPath("$.reference").value("MANUAL:restock"));
 
-        // OUT -5 -> 30
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", appleId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "OUT", "quantityDelta": -5, "reference": "MANUAL:damaged"}
@@ -357,8 +380,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.type").value("OUT"))
             .andExpect(jsonPath("$.quantityDelta").value(-5));
 
-        // ADJUSTMENT -3 -> 27
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", appleId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "ADJUSTMENT", "quantityDelta": -3, "reference": "MANUAL:audit-down"}
@@ -366,8 +389,8 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.quantityDelta").value(-3));
 
-        // ADJUSTMENT +2 -> 29
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", appleId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "ADJUSTMENT", "quantityDelta": 2, "reference": "MANUAL:audit-up"}
@@ -375,20 +398,18 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.quantityDelta").value(2));
 
-        // Verify stock quantity and version incremented (0 -> 4)
         mockMvc.perform(get("/api/v1/inventory/{productId}", appleId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.quantityOnHand").value(29))
             .andExpect(jsonPath("$.version").value(4));
 
-        // Verify movement history newest-first (5 movements total)
-        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", appleId))
+        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", appleId)
+                .with(bearer(admin)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(5)))
             .andExpect(jsonPath("$[0].reference").value("MANUAL:audit-up"))
             .andExpect(jsonPath("$[4].reference").value("INIT:APPLE-001"));
 
-        // Verify Invariant I2: SUM(quantity_delta) == quantity_on_hand
         Integer deltaSum = jdbcTemplate.queryForObject(
             "SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements WHERE product_id = ?",
             Integer.class,
@@ -404,26 +425,28 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
 
     @Test
     void stockMovements_errorCasesReturnExpectedProblemDetails() throws Exception {
+        String admin = adminToken();
         long categoryId = createCategory("Snacks");
         long chipsId = createProduct(categoryId, "CHIPS-001", "Sea Salt Chips", "2.10");
 
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": %d, "initialQuantity": 5}
                     """.formatted(chipsId)))
             .andExpect(status().isCreated());
 
-        // Insufficient stock (OUT -6 on 5) -> 409, stock & movement count unchanged
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "OUT", "quantityDelta": -6, "reference": "MANUAL:too-much"}
                     """))
             .andExpect(status().isConflict());
 
-        // Insufficient stock (ADJUSTMENT -6 on 5) -> 409
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "ADJUSTMENT", "quantityDelta": -6}
@@ -434,12 +457,13 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.quantityOnHand").value(5));
 
-        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", chipsId))
+        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(1)));
 
-        // Sign mismatches & RELEASE -> 400
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "IN", "quantityDelta": 0}
@@ -447,6 +471,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "OUT", "quantityDelta": 3}
@@ -454,6 +479,7 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "ADJUSTMENT", "quantityDelta": 0}
@@ -461,21 +487,23 @@ class CatalogAndInventoryApiTests extends IntegrationTestSupport {
             .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/v1/inventory/{productId}/movements", chipsId)
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "RELEASE", "quantityDelta": 2}
                     """))
             .andExpect(status().isBadRequest());
 
-        // Missing stock -> 404
         mockMvc.perform(post("/api/v1/inventory/999999/movements")
+                .with(bearer(admin))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"type": "IN", "quantityDelta": 5}
                     """))
             .andExpect(status().isNotFound());
 
-        mockMvc.perform(get("/api/v1/inventory/999999/movements"))
+        mockMvc.perform(get("/api/v1/inventory/999999/movements")
+                .with(bearer(admin)))
             .andExpect(status().isNotFound());
     }
 }

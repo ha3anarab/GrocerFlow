@@ -6,9 +6,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -18,6 +21,7 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,29 +29,106 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 abstract class IntegrationTestSupport {
 
+    protected record AuthSession(long userId, String email, String username, String token) {
+    }
+
+    protected static final String DEFAULT_PASSWORD = "Password123!";
+
     @Autowired
     protected WebApplicationContext webApplicationContext;
 
     @Autowired
     protected JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    protected PasswordEncoder passwordEncoder;
+
     protected MockMvc mockMvc;
+
+    private String cachedAdminToken;
 
     @BeforeEach
     void setUpIntegrationTest() {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+            .apply(springSecurity())
+            .build();
         cleanDatabase();
+        this.cachedAdminToken = null;
     }
 
     @AfterEach
     void cleanDatabase() {
         jdbcTemplate.execute(
-            "TRUNCATE TABLE order_status_history, order_items, orders, cart_items, carts, reservations, stock_movements, stock, products, categories RESTART IDENTITY CASCADE"
+            "TRUNCATE TABLE order_status_history, order_items, orders, cart_items, carts, reservations, stock_movements, stock, products, categories, users RESTART IDENTITY CASCADE"
         );
+        this.cachedAdminToken = null;
+    }
+
+    protected RequestPostProcessor bearer(String token) {
+        return request -> {
+            request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+            return request;
+        };
+    }
+
+    protected AuthSession registerCustomer(String email, String username, String password, String fullName)
+        throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"email": "%s", "username": "%s", "password": "%s", "fullName": "%s"}
+                    """.formatted(email, username, password, fullName)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return parseAuthSession(result);
+    }
+
+    protected AuthSession login(String identifier, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"identifier": "%s", "password": "%s"}
+                    """.formatted(identifier, password)))
+            .andExpect(status().isOk())
+            .andReturn();
+        return parseAuthSession(result);
+    }
+
+    protected AuthSession createAdminAndLogin(String email, String username, String password) throws Exception {
+        String hash = passwordEncoder.encode(password);
+        jdbcTemplate.update(
+            "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'ADMIN')",
+            email.toLowerCase(),
+            username.toLowerCase(),
+            hash,
+            "Test Admin"
+        );
+        return login(email, password);
+    }
+
+    protected String adminToken() throws Exception {
+        if (cachedAdminToken == null) {
+            cachedAdminToken = createAdminAndLogin(
+                "admin-test@grocerflow.local",
+                "admin_test",
+                DEFAULT_PASSWORD
+            ).token();
+        }
+        return cachedAdminToken;
+    }
+
+    private AuthSession parseAuthSession(MvcResult result) throws Exception {
+        String json = result.getResponse().getContentAsString();
+        long userId = ((Number) JsonPath.read(json, "$.user.id")).longValue();
+        String email = JsonPath.read(json, "$.user.email");
+        String username = JsonPath.read(json, "$.user.username");
+        String token = JsonPath.read(json, "$.accessToken");
+        return new AuthSession(userId, email, username, token);
     }
 
     protected long createCategory(String name) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/categories")
+                .with(bearer(adminToken()))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"name": "%s"}
@@ -59,6 +140,7 @@ abstract class IntegrationTestSupport {
 
     protected long createProduct(long categoryId, String sku, String name, String unitPrice) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/products")
+                .with(bearer(adminToken()))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"categoryId": %d, "sku": "%s", "name": "%s", "unitPrice": %s}
@@ -70,6 +152,7 @@ abstract class IntegrationTestSupport {
 
     protected void initializeStock(long productId, int initialQuantity) throws Exception {
         mockMvc.perform(post("/api/v1/inventory")
+                .with(bearer(adminToken()))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": %d, "initialQuantity": %d}
@@ -77,18 +160,17 @@ abstract class IntegrationTestSupport {
             .andExpect(status().isCreated());
     }
 
-    protected String createCart(Long customerId) throws Exception {
-        String body = (customerId == null) ? "{}" : "{\"customerId\": " + customerId + "}";
+    protected String createCart(String token) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/carts")
-                .contentType(APPLICATION_JSON)
-                .content(body))
+                .with(bearer(token)))
             .andExpect(status().isCreated())
             .andReturn();
         return JsonPath.read(result.getResponse().getContentAsString(), "$.id");
     }
 
-    protected void addItem(String cartId, long productId, int quantity) throws Exception {
+    protected void addItem(String token, String cartId, long productId, int quantity) throws Exception {
         mockMvc.perform(post("/api/v1/carts/{cartId}/items", cartId)
+                .with(bearer(token))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"productId": %d, "quantity": %d}
@@ -96,8 +178,9 @@ abstract class IntegrationTestSupport {
             .andExpect(status().isOk());
     }
 
-    protected MvcResult placeOrderRaw(String cartId, String idempotencyKey) throws Exception {
+    protected MvcResult placeOrderRaw(String token, String cartId, String idempotencyKey) throws Exception {
         return mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(token))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"cartId": "%s", "idempotencyKey": "%s"}
@@ -105,8 +188,9 @@ abstract class IntegrationTestSupport {
             .andReturn();
     }
 
-    protected void placeOrder(String cartId, String idempotencyKey) throws Exception {
+    protected void placeOrder(String token, String cartId, String idempotencyKey) throws Exception {
         mockMvc.perform(post("/api/v1/orders")
+                .with(bearer(token))
                 .contentType(APPLICATION_JSON)
                 .content("""
                     {"cartId": "%s", "idempotencyKey": "%s"}

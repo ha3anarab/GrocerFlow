@@ -20,23 +20,35 @@ class StockConcurrencyTests extends IntegrationTestSupport {
 
     private record OperationOutcome(String type, int status) {}
 
+    private record ShopperCart(String token, String cartId) {}
+
+    private ShopperCart createShopperCart(int index, long productId, int quantity) throws Exception {
+        AuthSession shopper = registerCustomer(
+            "shopper" + index + "@grocerflow.local",
+            "shopper_" + index,
+            DEFAULT_PASSWORD,
+            "Shopper " + index
+        );
+        String cartId = createCart(shopper.token());
+        addItem(shopper.token(), cartId, productId, quantity);
+        return new ShopperCart(shopper.token(), cartId);
+    }
+
     @Test
     void twoConcurrentOrdersForLastUnit_exactlyOneWinsNoOverselling() throws Exception {
         long catId = createCategory("Dairy");
         long cheeseId = createProduct(catId, "CHEESE-LAST", "Aged Gouda", "6.50");
         initializeStock(cheeseId, 1);
 
-        String cart1 = createCart(10L);
-        addItem(cart1, cheeseId, 1);
-        String cart2 = createCart(20L);
-        addItem(cart2, cheeseId, 1);
+        ShopperCart shopper1 = createShopperCart(1, cheeseId, 1);
+        ShopperCart shopper2 = createShopperCart(2, cheeseId, 1);
 
         String key1 = UUID.randomUUID().toString();
         String key2 = UUID.randomUUID().toString();
 
         List<MvcResult> results = runConcurrently(
-            () -> placeOrderRaw(cart1, key1),
-            () -> placeOrderRaw(cart2, key2)
+            () -> placeOrderRaw(shopper1.token(), shopper1.cartId(), key1),
+            () -> placeOrderRaw(shopper2.token(), shopper2.cartId(), key2)
         );
 
         List<Integer> statuses = results.stream().map(r -> r.getResponse().getStatus()).sorted().toList();
@@ -53,13 +65,13 @@ class StockConcurrencyTests extends IntegrationTestSupport {
 
         assertLedgerInvariant(cheeseId, 0);
 
-        String winningCartId = (results.get(0).getResponse().getStatus() == 201) ? cart1 : cart2;
-        String losingCartId = winningCartId.equals(cart1) ? cart2 : cart1;
+        ShopperCart winner = (results.get(0).getResponse().getStatus() == 201) ? shopper1 : shopper2;
+        ShopperCart loser = (winner == shopper1) ? shopper2 : shopper1;
 
-        mockMvc.perform(get("/api/v1/carts/{cartId}", winningCartId))
+        mockMvc.perform(get("/api/v1/carts/{cartId}", winner.cartId()).with(bearer(winner.token())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items", hasSize(0)));
-        mockMvc.perform(get("/api/v1/carts/{cartId}", losingCartId))
+        mockMvc.perform(get("/api/v1/carts/{cartId}", loser.cartId()).with(bearer(loser.token())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items", hasSize(1)));
     }
@@ -71,14 +83,13 @@ class StockConcurrencyTests extends IntegrationTestSupport {
         initializeStock(cheeseId, 1);
 
         int shoppers = 10;
-        List<String> cartIds = new ArrayList<>(shoppers);
+        List<ShopperCart> carts = new ArrayList<>(shoppers);
         List<Callable<MvcResult>> tasks = new ArrayList<>(shoppers);
         for (int i = 1; i <= shoppers; i++) {
-            String cartId = createCart((long) i);
-            addItem(cartId, cheeseId, 1);
-            cartIds.add(cartId);
+            ShopperCart sc = createShopperCart(i, cheeseId, 1);
+            carts.add(sc);
             String key = UUID.randomUUID().toString();
-            tasks.add(() -> placeOrderRaw(cartId, key));
+            tasks.add(() -> placeOrderRaw(sc.token(), sc.cartId(), key));
         }
 
         List<MvcResult> results = runConcurrently(tasks);
@@ -100,7 +111,8 @@ class StockConcurrencyTests extends IntegrationTestSupport {
 
         for (int i = 0; i < shoppers; i++) {
             int expectedSize = (results.get(i).getResponse().getStatus() == 201) ? 0 : 1;
-            mockMvc.perform(get("/api/v1/carts/{cartId}", cartIds.get(i)))
+            ShopperCart sc = carts.get(i);
+            mockMvc.perform(get("/api/v1/carts/{cartId}", sc.cartId()).with(bearer(sc.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(expectedSize)));
         }
@@ -113,14 +125,13 @@ class StockConcurrencyTests extends IntegrationTestSupport {
         initializeStock(loafId, 5);
 
         int shoppers = 12;
-        List<String> cartIds = new ArrayList<>(shoppers);
+        List<ShopperCart> carts = new ArrayList<>(shoppers);
         List<Callable<MvcResult>> tasks = new ArrayList<>(shoppers);
         for (int i = 1; i <= shoppers; i++) {
-            String cartId = createCart((long) i);
-            addItem(cartId, loafId, 2);
-            cartIds.add(cartId);
+            ShopperCart sc = createShopperCart(i, loafId, 2);
+            carts.add(sc);
             String key = UUID.randomUUID().toString();
-            tasks.add(() -> placeOrderRaw(cartId, key));
+            tasks.add(() -> placeOrderRaw(sc.token(), sc.cartId(), key));
         }
 
         List<MvcResult> results = runConcurrently(tasks);
@@ -142,7 +153,8 @@ class StockConcurrencyTests extends IntegrationTestSupport {
 
         for (int i = 0; i < shoppers; i++) {
             int expectedSize = (results.get(i).getResponse().getStatus() == 201) ? 0 : 1;
-            mockMvc.perform(get("/api/v1/carts/{cartId}", cartIds.get(i)))
+            ShopperCart sc = carts.get(i);
+            mockMvc.perform(get("/api/v1/carts/{cartId}", sc.cartId()).with(bearer(sc.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(expectedSize)));
         }
@@ -157,10 +169,9 @@ class StockConcurrencyTests extends IntegrationTestSupport {
         int shoppers = 16;
         List<Callable<MvcResult>> tasks = new ArrayList<>(shoppers);
         for (int i = 1; i <= shoppers; i++) {
-            String cartId = createCart((long) i);
-            addItem(cartId, appleId, 2);
+            ShopperCart sc = createShopperCart(i, appleId, 2);
             String key = UUID.randomUUID().toString();
-            tasks.add(() -> placeOrderRaw(cartId, key));
+            tasks.add(() -> placeOrderRaw(sc.token(), sc.cartId(), key));
         }
 
         List<MvcResult> results = runConcurrently(tasks);
@@ -196,18 +207,24 @@ class StockConcurrencyTests extends IntegrationTestSupport {
         int shoppers = 8;
         List<Callable<MvcResult>> tasks = new ArrayList<>(shoppers);
         for (int i = 1; i <= shoppers; i++) {
-            String cartId = createCart((long) i);
+            AuthSession shopper = registerCustomer(
+                "multi" + i + "@grocerflow.local",
+                "multi_" + i,
+                DEFAULT_PASSWORD,
+                "Multi " + i
+            );
+            String cartId = createCart(shopper.token());
             if (i % 2 == 1) {
-                addItem(cartId, productC, 1);
-                addItem(cartId, productB, 1);
-                addItem(cartId, productA, 1);
+                addItem(shopper.token(), cartId, productC, 1);
+                addItem(shopper.token(), cartId, productB, 1);
+                addItem(shopper.token(), cartId, productA, 1);
             } else {
-                addItem(cartId, productA, 1);
-                addItem(cartId, productC, 1);
-                addItem(cartId, productB, 1);
+                addItem(shopper.token(), cartId, productA, 1);
+                addItem(shopper.token(), cartId, productC, 1);
+                addItem(shopper.token(), cartId, productB, 1);
             }
             String key = UUID.randomUUID().toString();
-            tasks.add(() -> placeOrderRaw(cartId, key));
+            tasks.add(() -> placeOrderRaw(shopper.token(), cartId, key));
         }
 
         List<MvcResult> results = runConcurrently(tasks);
@@ -223,17 +240,17 @@ class StockConcurrencyTests extends IntegrationTestSupport {
 
     @Test
     void concurrentCheckoutsAndManualRestocks_preserveLedgerInvariantWithNoLostUpdates() throws Exception {
+        String admin = adminToken();
         long catId = createCategory("Pantry");
         long riceId = createProduct(catId, "RICE-001", "Basmati Rice", "5.00");
         initializeStock(riceId, 10);
 
         List<Callable<OperationOutcome>> tasks = new ArrayList<>(10);
         for (int i = 1; i <= 6; i++) {
-            String cartId = createCart((long) i);
-            addItem(cartId, riceId, 1);
+            ShopperCart sc = createShopperCart(i, riceId, 1);
             String key = UUID.randomUUID().toString();
             tasks.add(() -> {
-                MvcResult result = placeOrderRaw(cartId, key);
+                MvcResult result = placeOrderRaw(sc.token(), sc.cartId(), key);
                 return new OperationOutcome("checkout", result.getResponse().getStatus());
             });
         }
@@ -241,6 +258,7 @@ class StockConcurrencyTests extends IntegrationTestSupport {
             String reference = "MANUAL:restock-" + i;
             tasks.add(() -> {
                 MvcResult result = mockMvc.perform(post("/api/v1/inventory/{productId}/movements", riceId)
+                        .with(bearer(admin))
                         .contentType(APPLICATION_JSON)
                         .content("""
                             {"type": "IN", "quantityDelta": 1, "reference": "%s"}
