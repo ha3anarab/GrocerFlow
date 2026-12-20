@@ -43,9 +43,9 @@ Microservices · MongoDB · WebFlux · Kubernetes · Terraform · Redis (→ Pha
 - ADR-001 Modular Monolith — **accepted** (this record)
 - ADR-002 PostgreSQL as primary DB — **accepted** (this record)
 - ADR-003 Module boundaries & data ownership — **accepted** (this record)
-- ADR-004 Inventory reservation strategy — at D9
+- ADR-004 Inventory reservation strategy — **accepted** (2026-12-20)
 - ADR-005 Event publishing — Phase 4
-- ADR-006 Authentication & authorization — at D13
+- ADR-006 Authentication & authorization — **accepted** (2026-12-20)
 
 Full ADRs: [`docs/adr/`](../adr/README.md).
 

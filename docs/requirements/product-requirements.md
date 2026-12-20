@@ -14,9 +14,10 @@ Every reference used in this document resolves to a file in this repository:
 | D1 (this document) | `docs/requirements/product-requirements.md` |
 | D2 | [erd.md](erd.md) |
 | Day codes **D1–D14** | [docs/plan/phase0-plan.md](../plan/phase0-plan.md) |
-| "decision doc §7 / §11–12 / §13" | [decision-record.md](decision-record.md) |
+| Decision record (§2 stack, §3 deferred backlog) | [decision-record.md](decision-record.md) |
 | **ADR-001 / 002 / 003** | [docs/adr/](../adr/README.md) |
-| **ADR-004** (reservation strategy) | `docs/adr/` — to be written at D9 |
+| **ADR-004** (reservation strategy) | [004-inventory-reservation-strategy.md](../adr/004-inventory-reservation-strategy.md) — accepted 2026-12-20 |
+| **ADR-006** (auth & authorization) | [006-authentication-and-authorization.md](../adr/006-authentication-and-authorization.md) — accepted 2026-12-20 |
 | Milestone 1 | [docs/plan/phase0-plan.md](../plan/phase0-plan.md) § Milestone 1 |
 
 ---
@@ -31,11 +32,11 @@ GrocerFlow is a fulfilment platform that treats **inventory truth, order state, 
 
 | Role | Description | Auth (Phase 0) |
 |------|-------------|----------------|
-| **Customer** | Browses catalog, builds cart, places orders, tracks status | deferred to D13 (auth skeleton) |
+| **Customer** | Browses catalog, builds cart, places orders, tracks status | ✅ D13 (stateless HS256 JWT, `CUSTOMER` role) |
 | **Store associate** | Picks/packs orders, handles substitutions, marks stock movements | Phase 2 |
 | **Warehouse operator** | Manages inbound stock, replenishment, slot capacity | Phase 2 |
 | **Driver** | Accepts route, delivers, confirms handover | Phase 3 |
-| **Ops / Admin** | Watches order flow, resolves failures, manages catalog & prices | Phase 0: none (read via API) |
+| **Ops / Admin** | Watches order flow, resolves failures, manages catalog & prices | ✅ D13 (stateless HS256 JWT, `ADMIN` role) |
 
 Phase 0 implements **Customer** end-to-end and leaves the other roles as documented-but-unbuilt.
 
@@ -43,18 +44,18 @@ Phase 0 implements **Customer** end-to-end and leaves the other roles as documen
 
 | Module | Owns | Phase 0? |
 |--------|------|----------|
-| **identity** | users, roles, sessions | skeleton only (D13) |
+| **identity** | users, roles, JWT auth | ✅ D13 |
 | **catalog** | products, categories, prices | ✅ D5/D7 |
 | **inventory** | stock levels, reservations, movement history | ✅ D5/D7/D9 |
 | **ordering** | cart, order, order items, status history | ✅ D8 |
-| **shared** | base entities, error model, event publishing | ✅ |
+| **shared** | base entities, error model (event publishing deferred to Phase 4 / ADR-005) | ✅ |
 
 **Data ownership rule (→ ADR-003):** a module reads another module's data only through its API — never via foreign keys across module-owned tables.
 
 ## 4. Core business workflows
 
 ### W1 — Browse & cart (Phase 0)
-Customer → catalog (products by category) → add to cart (quantity ≤ available stock at read time) → cart holds line items with price snapshot.
+Customer → catalog (products by category) → add to cart (soft cart; stock availability is enforced at place-order time in W2, not on add-to-cart) → cart holds line items with price snapshot.
 
 ### W2 — Place order (Phase 0 — the vertical slice)
 ```
@@ -82,7 +83,7 @@ Concurrent last-unit race → exactly one order wins (tested at D10).
 ## 5. MVP scope — Phase 0 (2026-11-30 → 12-15)
 
 **In:**
-- Catalog API: products, categories (CRUD + read endpoints)
+- Catalog API: products (create/read/update/soft deactivate-activate), categories (create/read/update)
 - Inventory API: stock get, stock adjust, reservation on order
 - Ordering API: create cart/add item/place order/order status
 - Atomic stock reservation (conditional UPDATE — ADR-004 at D9)
@@ -108,7 +109,7 @@ Concurrent last-unit race → exactly one order wins (tested at D10).
 | F9 | Event consumer processes twice | idempotent consumer + outbox | 4 |
 | F10 | DB down mid-order | request fails without partial state; retriable | 0 (implicit via tx) |
 
-## 7. Backlog (deliberately deferred — decision doc §13)
+## 7. Backlog (deliberately deferred — [decision-record.md](decision-record.md) §3)
 
 Auth & roles (D13 skeleton only) · payment · cancel/change with reservation release (Phase 1) · state machine full (Phase 1) · picking/packing + RabbitMQ (Phase 2) · drivers/routes/WebSocket (Phase 3) · outbox/Kafka/Saga (Phase 4) · Redis/k6/observability/K8s/AWS (Phase 5) · microservices, MongoDB, WebFlux, Terraform — **not planned at all**.
 

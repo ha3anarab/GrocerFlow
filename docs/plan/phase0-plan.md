@@ -1,7 +1,7 @@
 # GrocerFlow — Phase 0 Plan (Foundation)
 
 - **Window:** 2026-11-30 → 2026-12-15 (2-week build, Week 1 of the project)
-- **Status:** live plan (updated 2026-12-02)
+- **Status:** live plan (updated 2026-12-20)
 - **Note:** the owner keeps a private working copy of this plan (with personal scheduling details) in their workspace; this is the project-facing version.
 
 ## Project facts
@@ -45,7 +45,7 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-12-04 | Fri | **D4: PostgreSQL + Flyway + Docker Compose** — compose (pg + backend), first migration `V1`, healthcheck | Infra up, Flyway migration runs | ✅ 2026-12-04 |
 | 2026-12-05 | Sat | **D5: Catalog & Inventory design + first APIs** — Product/Category/Stock entities, first endpoints | First APIs | ✅ 2026-12-13 |
 | 2026-12-06 | Sun | **D6: Rest & review** (light) — review week 1, notes, blockers | — | ⏳ |
-| 2026-12-07 | Mon | **D7: Product & Stock implementation** — CRUD, stock increase/decrease, movement history | Product management capability | ✅ 2026-12-15 |
+| 2026-12-07 | Mon | **D7: Product & Stock implementation** — create/read/update + soft deactivate/activate, stock increase/decrease, movement history | Product management capability | ✅ 2026-12-15 |
 | 2026-12-08 | Tue | **D8: Order implementation** — Order/OrderItem/StatusHistory, place-order API | Order submission | ✅ 2026-12-18 |
 | 2026-12-10 | Thu | **D9: Transaction & locking** — atomic stock reservation (conditional update first; document optimistic vs pessimistic trade-off) → ADR-004 | Stock reservation works | ✅ 2026-12-20 |
 | 2026-12-11 | Fri | **D10: Concurrency test** — two simultaneous orders for the last item → exactly one succeeds; written as a failing-then-fixed test | Overselling prevented (tested) | ✅ 2026-12-20 |

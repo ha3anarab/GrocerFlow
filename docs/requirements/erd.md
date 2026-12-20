@@ -70,7 +70,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 | Column | Type | Constraints |
 |---|---|---|
 | id | bigint | PK |
-| name | varchar(100) | NOT NULL, UNIQUE |
+| name | varchar(100) | NOT NULL, UNIQUE (`LOWER(name)` via `V3`, case-insensitive) |
 | description | varchar(255) | NULL |
 | created_at | timestamptz | NOT NULL, DEFAULT `now()` |
 | updated_at | timestamptz | NOT NULL, DEFAULT `now()` |
@@ -81,7 +81,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 |---|---|---|---|
 | id | bigint | PK | |
 | category_id | bigint | NOT NULL, **FK → categories(id)** (intra-module) | |
-| sku | varchar(50) | NOT NULL, UNIQUE | stable public identifier |
+| sku | varchar(50) | NOT NULL, UNIQUE | stable immutable public identifier (set at creation, not updatable) |
 | name | varchar(200) | NOT NULL | |
 | description | varchar(500) | NULL | |
 | unit_price | numeric(10,2) | NOT NULL, CHECK (`unit_price` ≥ 0) | live/display price |
@@ -90,7 +90,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 
 ### inventory
 
-**`stock`** — exactly one row per product (Q2)
+**`stock`** — `0..1` row per product until initialized via the Inventory API (Q2); checkout rejects missing stock with `409 Conflict`
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
@@ -142,7 +142,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | id | bigint | PK | |
-| cart_id | uuid | NOT NULL, **FK → carts(id)** (intra-module) | |
+| cart_id | uuid | NOT NULL, **FK → carts(id) ON DELETE CASCADE** (intra-module) | |
 | product_id | bigint | NOT NULL (plain cross-module reference → catalog) | |
 | quantity | integer | NOT NULL, CHECK (`quantity` > 0) | re-adding the same product increments quantity (via UNIQUE below) |
 | unit_price | numeric(10,2) | NOT NULL, CHECK (`unit_price` ≥ 0) | snapshot at add time (W1) — informational |
@@ -257,7 +257,7 @@ erDiagram
     }
 
     CATEGORIES ||--o{ PRODUCTS : "contains"
-    PRODUCTS ||--|| STOCK : "has stock (1:1 Phase 0)"
+    PRODUCTS ||--o| STOCK : "has stock (0..1 until initialized)"
     STOCK ||--o{ STOCK_MOVEMENTS : "ledger"
     PRODUCTS ||--o{ RESERVATIONS : "reserved by"
     ORDERS ||--o{ RESERVATIONS : "holds"
@@ -266,7 +266,7 @@ erDiagram
     ORDERS ||--o{ ORDER_STATUS_HISTORY : "trail"
 ```
 
-**Cardinality summary:** category 1—\* product · product 1—1 stock (Phase 0) · stock 1—\* movements · order 1—\* items/history/reservations · cart 1—\* items · customer 1—\* carts/orders (from D13).
+**Cardinality summary:** category 1—\* product · product 1—0..1 stock (Phase 0, initialized via Inventory API) · stock 1—\* movements · order 1—\* items/history/reservations · cart 1—\* items · customer 1—\* carts/orders (from D13).
 
 ## 5. Invariants
 
@@ -294,7 +294,7 @@ stateDiagram-v2
 | `UNIQUE(product_id)` | stock | unique | the reservation hot path: `UPDATE stock ... WHERE product_id=? AND quantity_on_hand>=?` row-locks exactly this row (D9/D10) |
 | `UNIQUE(idempotency_key)` | orders | unique | F2 duplicate-submit lookup |
 | `UNIQUE(sku)` | products | unique | product lookup by SKU (catalog API) |
-| `UNIQUE(name)` | categories | unique | browse-by-category |
+| `UNIQUE(LOWER(name))` | categories | unique (functional) | case-insensitive category uniqueness (`V3`) |
 | `UNIQUE(cart_id, product_id)` | cart_items | unique | re-add = increment; cart read |
 | `UNIQUE(order_id, product_id)` | reservations | unique | one reservation per line; per-order release (Phase 1) |
 | `UNIQUE(order_id, product_id)` | order_items | unique | one line per product per order; also serves order detail lookup |
@@ -311,6 +311,7 @@ Deliberately **not** indexed in Phase 0: `products.category_id` gets a plain btr
 - `V1__create_phase0_schema.sql` — DDL-only for all tables in §3 except `users`, created in FK-dependency order: `categories` → `products` → `stock` → `stock_movements` → `reservations` → `carts` → `cart_items` → `orders` → `order_items` → `order_status_history`.
 - `db/seed/R__dev_seed.sql` — idempotent dev-only repeatable seed (a few categories + products with initial `IN` movements), loaded only when the `dev` Spring profile is active (`application-dev.properties`). Keeping seed data out of `V1` keeps integration tests isolated.
 - `V2__create_identity.sql` — `users` (D13).
+- `V3__enforce_category_name_case_insensitive_unique.sql` — functional unique index `uq_categories_name_lower` on `categories (LOWER(name))`.
 - No `ddl-auto=update` anywhere (`spring.jpa.hibernate.ddl-auto=validate`); schema changes are migrations only (milestone rule).
 
 ## 8. Deferred / open
