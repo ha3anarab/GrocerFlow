@@ -6,20 +6,22 @@ End-to-End Grocery Fulfillment & Logistics Platform — customer store, catalog,
 
 ## Stack
 
-Java 21 · Spring Boot · PostgreSQL + Flyway · Next.js/TypeScript · Modular Monolith (Spring Modulith) · Docker Compose
+Java 21 · Spring Boot 4.2.0 · PostgreSQL 17 + Flyway · Next.js 16 / TypeScript / Tailwind CSS · Modular Monolith (Spring Modulith 2.2.0) · Docker Compose
 
 ## Repository structure
 
-```
+```text
 ├── docs/
 │   ├── requirements/          # product requirements (D1), ERD (D2), decision record
 │   ├── plan/                  # phase0-plan.md — D1–D14 day-by-day plan + milestones
-│   └── adr/                   # architecture decision records (001–003 + index)
+│   └── adr/                   # architecture decision records (001–004 + index)
+├── frontend/                  # Next.js 16 + TypeScript + Tailwind CSS Customer Store
 ├── src/main/java/             # backend (modular monolith: catalog / inventory / ordering / shared)
-├── src/main/resources/        # config, Flyway migrations (db/migration/)
-├── src/test/java/             # unit + integration tests
+├── src/main/resources/        # config, Flyway migrations (db/migration/) & dev seed (db/seed/)
+├── src/test/java/             # unit + Testcontainers integration & concurrency tests
 ├── pom.xml                    # Maven build
-└── mvnw / mvnw.cmd            # Maven wrapper (no global Maven needed)
+├── mvnw / mvnw.cmd            # Maven wrapper (no global Maven needed)
+└── docker-compose.yml         # PostgreSQL 17 + backend container setup
 ```
 
 ## Documentation
@@ -30,23 +32,81 @@ Java 21 · Spring Boot · PostgreSQL + Flyway · Next.js/TypeScript · Modular M
 | [ERD / database design](docs/requirements/erd.md) | entities, constraints, index strategy, invariants |
 | [Decision record](docs/requirements/decision-record.md) | stack + architecture decisions and what is deliberately deferred |
 | [Phase 0 plan](docs/plan/phase0-plan.md) | day-by-day build plan, milestone 1 definition of done |
-| [ADRs](docs/adr/README.md) | why modular monolith · why PostgreSQL · how modules own their data |
+| [ADRs](docs/adr/README.md) | modular monolith · PostgreSQL · module boundaries · inventory reservation strategy |
+| [Frontend guide](frontend/README.md) | Customer Store pages, API proxy configuration, and frontend commands |
 
-## Getting started
+## Getting started (full stack locally)
 
-### Run with Docker Compose (PostgreSQL + backend)
+### Prerequisites
 
-```bash
+- **JDK 21**
+- **Docker Desktop** (for PostgreSQL and Testcontainers tests)
+- **Node.js 22+** and **npm**
+
+### Option 1 — Fast local dev (recommended)
+
+1. **Start PostgreSQL** (exposed on host port `5433` by default to avoid conflicting with a local PostgreSQL on `5432`):
+
+   ```powershell
+   docker compose up -d postgres
+   ```
+
+2. **Start the Spring Boot backend** with the `dev` profile (applies Flyway `V1` schema and idempotent `R__dev_seed.sql` with 4 sample grocery products):
+
+   ```powershell
+   # Windows (PowerShell)
+   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+
+   # macOS / Linux
+   ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+   ```
+
+   Healthcheck: `http://localhost:8080/actuator/health`
+
+3. **Start the Next.js Customer Store** in a separate terminal:
+
+   ```powershell
+   cd frontend
+   npm install   # first time only
+   npm run dev
+   ```
+
+   Open `http://localhost:3000`. All browser requests to `/api/v1/*` are proxied same-origin by `frontend/next.config.ts` to `BACKEND_URL` (default: `http://localhost:8080`).
+
+### Option 2 — PostgreSQL + backend via Docker Compose
+
+```powershell
 docker compose up -d --build
 ```
 
-- Backend healthcheck: `http://localhost:8080/actuator/health`
-- PostgreSQL is exposed on host port `5433` by default (override via `POSTGRES_PORT`) to avoid conflicting with a local PostgreSQL on `5432`.
-- Stop the stack: `docker compose down`
+Then start the frontend in a separate terminal:
 
-### Run tests (requires Docker running for Testcontainers)
+```powershell
+cd frontend
+npm install   # first time only
+npm run dev
+```
 
-```bash
-./mvnw test        # macOS / Linux
-.\mvnw.cmd test    # Windows
+### Stopping & resetting the database
+
+```powershell
+docker compose down      # stop containers, keep database volume
+docker compose down -v   # stop containers and wipe volume (re-seeds on next dev start)
+```
+
+## Running tests & quality checks
+
+### Backend (requires Docker running for Testcontainers)
+
+```powershell
+.\mvnw.cmd test   # Windows
+./mvnw test       # macOS / Linux
+```
+
+### Frontend
+
+```powershell
+cd frontend
+npm run lint
+npm run build
 ```
