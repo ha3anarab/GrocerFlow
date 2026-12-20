@@ -2,6 +2,7 @@
 .gitignore
 .idea
 target
+frontend
 docs
 *.md
 docker-compose.yml
