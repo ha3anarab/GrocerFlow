@@ -2,17 +2,16 @@ package com.hassan.GrocerFlow.ordering.internal;
 
 import com.hassan.GrocerFlow.catalog.CatalogApi;
 import com.hassan.GrocerFlow.catalog.ProductSummary;
+import com.hassan.GrocerFlow.inventory.InventoryApi;
+import com.hassan.GrocerFlow.inventory.ReservationLine;
 import com.hassan.GrocerFlow.shared.BadRequestException;
 import com.hassan.GrocerFlow.shared.ConflictException;
 import com.hassan.GrocerFlow.shared.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
+import java.time.Instant;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -23,17 +22,20 @@ class OrderPersistenceService {
     private final OrderRepository orderRepository;
     private final OrderStatusHistoryRepository historyRepository;
     private final CatalogApi catalogApi;
+    private final InventoryApi inventoryApi;
 
     OrderPersistenceService(
         CartRepository cartRepository,
         OrderRepository orderRepository,
         OrderStatusHistoryRepository historyRepository,
-        CatalogApi catalogApi
+        CatalogApi catalogApi,
+        InventoryApi inventoryApi
     ) {
         this.cartRepository = cartRepository;
         this.orderRepository = orderRepository;
         this.historyRepository = historyRepository;
         this.catalogApi = catalogApi;
+        this.inventoryApi = inventoryApi;
     }
 
     Optional<OrderResponse> findByIdempotencyKey(String idempotencyKey) {
@@ -84,6 +86,14 @@ class OrderPersistenceService {
         Long effectiveCustomerId = (customerId != null) ? customerId : cart.getCustomerId();
         Order order = Order.createPending(idempotencyKey, effectiveCustomerId, lines);
         Order saved = orderRepository.saveAndFlush(order);
+
+        List<ReservationLine> reservationLines = lines.stream()
+            .map(line -> new ReservationLine(line.productId(), line.quantity()))
+            .toList();
+        inventoryApi.reserveForOrder(saved.getId(), reservationLines);
+
+        saved.confirm(Instant.now());
+        saved = orderRepository.saveAndFlush(saved);
 
         cart.clearItems();
 

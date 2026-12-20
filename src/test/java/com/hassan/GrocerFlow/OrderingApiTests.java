@@ -15,6 +15,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -180,6 +181,8 @@ class OrderingApiTests {
         long catId = createCategory("Bakery");
         long breadId = createProduct(catId, "BREAD-001", "Sourdough", "3.00");
         long rollId = createProduct(catId, "ROLL-001", "Brioche Roll", "1.50");
+        initializeStock(breadId, 10);
+        initializeStock(rollId, 10);
 
         String cartId = createCart(55L);
         addItem(cartId, breadId, 2); // 6.00
@@ -211,13 +214,15 @@ class OrderingApiTests {
             .andExpect(jsonPath("$.id").isNotEmpty())
             .andExpect(jsonPath("$.idempotencyKey").value(idempotencyKey))
             .andExpect(jsonPath("$.customerId").value(55))
-            .andExpect(jsonPath("$.status").value("PENDING"))
+            .andExpect(jsonPath("$.status").value("CONFIRMED"))
             .andExpect(jsonPath("$.totalAmount").value(14.50))
-            .andExpect(jsonPath("$.placedAt").isEmpty())
+            .andExpect(jsonPath("$.placedAt").isNotEmpty())
             .andExpect(jsonPath("$.items", hasSize(2)))
-            .andExpect(jsonPath("$.statusHistory", hasSize(1)))
+            .andExpect(jsonPath("$.statusHistory", hasSize(2)))
             .andExpect(jsonPath("$.statusHistory[0].status").value("PENDING"))
             .andExpect(jsonPath("$.statusHistory[0].reason").value("ORDER_CREATED"))
+            .andExpect(jsonPath("$.statusHistory[1].status").value("CONFIRMED"))
+            .andExpect(jsonPath("$.statusHistory[1].reason").value("STOCK_RESERVED"))
             .andReturn();
 
         String orderId = JsonPath.read(orderResult.getResponse().getContentAsString(), "$.id");
@@ -237,13 +242,49 @@ class OrderingApiTests {
 
         mockMvc.perform(get("/api/v1/orders/{orderId}", orderId))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CONFIRMED"))
             .andExpect(jsonPath("$.totalAmount").value(14.50))
             .andExpect(jsonPath("$.items[0].unitPrice").value(4.25));
 
         mockMvc.perform(get("/api/v1/orders/{orderId}/history", orderId))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$", hasSize(1)))
-            .andExpect(jsonPath("$[0].status").value("PENDING"));
+            .andExpect(jsonPath("$", hasSize(2)))
+            .andExpect(jsonPath("$[0].status").value("PENDING"))
+            .andExpect(jsonPath("$[1].status").value("CONFIRMED"));
+
+        // Stock decremented, version incremented, OUT movements and ACTIVE reservations written
+        mockMvc.perform(get("/api/v1/inventory/{productId}", breadId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quantityOnHand").value(8))
+            .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(get("/api/v1/inventory/{productId}", rollId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quantityOnHand").value(6))
+            .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(get("/api/v1/inventory/{productId}/movements", breadId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(2)))
+            .andExpect(jsonPath("$[0].type").value("OUT"))
+            .andExpect(jsonPath("$[0].quantityDelta").value(-2))
+            .andExpect(jsonPath("$[0].reference").value("ORDER:" + orderId));
+
+        List<Map<String, Object>> reservations = jdbcTemplate.queryForList(
+            "SELECT product_id, quantity, status, released_at FROM reservations WHERE order_id = ?::uuid ORDER BY product_id",
+            orderId
+        );
+        assertThat(reservations).hasSize(2);
+        assertThat(((Number) reservations.get(0).get("product_id")).longValue()).isEqualTo(breadId);
+        assertThat(reservations.get(0).get("quantity")).isEqualTo(2);
+        assertThat(reservations.get(0).get("status")).isEqualTo("ACTIVE");
+        assertThat(reservations.get(0).get("released_at")).isNull();
+        assertThat(((Number) reservations.get(1).get("product_id")).longValue()).isEqualTo(rollId);
+        assertThat(reservations.get(1).get("quantity")).isEqualTo(4);
+        assertThat(reservations.get(1).get("status")).isEqualTo("ACTIVE");
+
+        assertLedgerInvariant(breadId, 8);
+        assertLedgerInvariant(rollId, 6);
 
         // Cart should be cleared
         mockMvc.perform(get("/api/v1/carts/{cartId}", cartId))
@@ -256,6 +297,7 @@ class OrderingApiTests {
     void placeOrder_idempotencyKeyReturnsExistingOrderEvenAfterCartCleared() throws Exception {
         long catId = createCategory("Produce");
         long appleId = createProduct(catId, "APPLE-001", "Honeycrisp", "2.25");
+        initializeStock(appleId, 10);
 
         String cartId = createCart(12L);
         addItem(cartId, appleId, 3);
@@ -269,26 +311,38 @@ class OrderingApiTests {
                 .contentType(APPLICATION_JSON)
                 .content(payload))
             .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status").value("CONFIRMED"))
             .andReturn();
 
         String firstOrderId = JsonPath.read(first.getResponse().getContentAsString(), "$.id");
 
-        // Replay with same idempotencyKey (even though cart is now empty) -> 200 OK, same order
+        // Replay with same idempotencyKey (even though cart is now empty) -> 200 OK, same order, no double deduction
         mockMvc.perform(post("/api/v1/orders")
                 .contentType(APPLICATION_JSON)
                 .content(payload))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(firstOrderId))
+            .andExpect(jsonPath("$.status").value("CONFIRMED"))
             .andExpect(jsonPath("$.totalAmount").value(6.75));
 
         Integer orderCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
         assertThat(orderCount).isEqualTo(1);
+        Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
+        assertThat(reservationCount).isEqualTo(1);
+        Integer outMovementCount = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM stock_movements WHERE product_id = ? AND type = 'OUT'",
+            Integer.class,
+            appleId
+        );
+        assertThat(outMovementCount).isEqualTo(1);
+        assertLedgerInvariant(appleId, 7);
     }
 
     @Test
     void placeOrder_deactivatedProductRejectedAndCartPreserved() throws Exception {
         long catId = createCategory("Beverages");
         long juiceId = createProduct(catId, "JUICE-001", "Apple Juice", "3.40");
+        initializeStock(juiceId, 10);
 
         String cartId = createCart(77L);
         addItem(cartId, juiceId, 2);
@@ -303,7 +357,7 @@ class OrderingApiTests {
                     """.formatted(cartId, UUID.randomUUID())))
             .andExpect(status().isConflict());
 
-        // Cart preserved (F4) and no order persisted
+        // Cart preserved (F4), no order persisted, stock untouched, no reservations
         mockMvc.perform(get("/api/v1/carts/{cartId}", cartId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items", hasSize(1)))
@@ -311,6 +365,9 @@ class OrderingApiTests {
 
         Integer orderCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
         assertThat(orderCount).isZero();
+        Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
+        assertThat(reservationCount).isZero();
+        assertLedgerInvariant(juiceId, 10);
     }
 
     @Test
@@ -366,6 +423,7 @@ class OrderingApiTests {
     void listOrdersAndHistory_filterByStatusAndCustomerId() throws Exception {
         long catId = createCategory("Snacks");
         long chipsId = createProduct(catId, "CHIPS-001", "Sea Salt Chips", "2.00");
+        initializeStock(chipsId, 10);
 
         String cart1 = createCart(10L);
         addItem(cart1, chipsId, 1);
@@ -379,7 +437,7 @@ class OrderingApiTests {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(2)));
 
-        mockMvc.perform(get("/api/v1/orders").param("status", "PENDING"))
+        mockMvc.perform(get("/api/v1/orders").param("status", "CONFIRMED"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(2)));
 
@@ -389,7 +447,7 @@ class OrderingApiTests {
             .andExpect(jsonPath("$[0].customerId").value(10));
 
         mockMvc.perform(get("/api/v1/orders")
-                .param("status", "CONFIRMED")
+                .param("status", "PENDING")
                 .param("customerId", "10"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(0)));
@@ -399,6 +457,7 @@ class OrderingApiTests {
     void placeOrder_concurrentSameIdempotencyKey_createsSingleOrder() throws Exception {
         long catId = createCategory("Bakery");
         long breadId = createProduct(catId, "BREAD-RACE", "Sourdough", "3.00");
+        initializeStock(breadId, 2);
         String cartId = createCart(1L);
         addItem(cartId, breadId, 2);
 
@@ -418,15 +477,21 @@ class OrderingApiTests {
         String orderId0 = JsonPath.read(results.get(0).getResponse().getContentAsString(), "$.id");
         String orderId1 = JsonPath.read(results.get(1).getResponse().getContentAsString(), "$.id");
         assertThat(orderId0).isEqualTo(orderId1);
+        String orderStatus = JsonPath.read(results.get(0).getResponse().getContentAsString(), "$.status");
+        assertThat(orderStatus).isEqualTo("CONFIRMED");
 
         Integer orderCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
         assertThat(orderCount).isEqualTo(1);
+        Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
+        assertThat(reservationCount).isEqualTo(1);
+        assertLedgerInvariant(breadId, 0);
     }
 
     @Test
     void placeOrder_concurrentDifferentIdempotencyKeysOnSameCart_onlyOneSucceeds() throws Exception {
         long catId = createCategory("Produce");
         long appleId = createProduct(catId, "APPLE-RACE", "Apple", "2.00");
+        initializeStock(appleId, 5);
         String cartId = createCart(2L);
         addItem(cartId, appleId, 1);
 
@@ -447,12 +512,16 @@ class OrderingApiTests {
 
         Integer orderCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
         assertThat(orderCount).isEqualTo(1);
+        Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
+        assertThat(reservationCount).isEqualTo(1);
+        assertLedgerInvariant(appleId, 4);
     }
 
     @Test
     void placeOrder_concurrentSameIdempotencyKeyDifferentCarts_recoversToSingleOrder() throws Exception {
         long catId = createCategory("Dairy");
         long milkId = createProduct(catId, "MILK-RACE", "Milk", "2.50");
+        initializeStock(milkId, 1);
         String cart1 = createCart(3L);
         addItem(cart1, milkId, 1);
         String cart2 = createCart(3L);
@@ -477,9 +546,14 @@ class OrderingApiTests {
         String orderId0 = JsonPath.read(results.get(0).getResponse().getContentAsString(), "$.id");
         String orderId1 = JsonPath.read(results.get(1).getResponse().getContentAsString(), "$.id");
         assertThat(orderId0).isEqualTo(orderId1);
+        String orderStatus = JsonPath.read(results.get(0).getResponse().getContentAsString(), "$.status");
+        assertThat(orderStatus).isEqualTo("CONFIRMED");
 
         Integer orderCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
         assertThat(orderCount).isEqualTo(1);
+        Integer reservationCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reservations", Integer.class);
+        assertThat(reservationCount).isEqualTo(1);
+        assertLedgerInvariant(milkId, 0);
     }
 
     private List<MvcResult> runConcurrently(Callable<MvcResult> task1, Callable<MvcResult> task2) throws Exception {
@@ -550,6 +624,30 @@ class OrderingApiTests {
                     {"productId": %d, "quantity": %d}
                     """.formatted(productId, quantity)))
             .andExpect(status().isOk());
+    }
+
+    private void initializeStock(long productId, int initialQuantity) throws Exception {
+        mockMvc.perform(post("/api/v1/inventory")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"productId": %d, "initialQuantity": %d}
+                    """.formatted(productId, initialQuantity)))
+            .andExpect(status().isCreated());
+    }
+
+    private void assertLedgerInvariant(long productId, int expectedQuantity) {
+        Integer deltaSum = jdbcTemplate.queryForObject(
+            "SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements WHERE product_id = ?",
+            Integer.class,
+            productId
+        );
+        Integer quantityOnHand = jdbcTemplate.queryForObject(
+            "SELECT quantity_on_hand FROM stock WHERE product_id = ?",
+            Integer.class,
+            productId
+        );
+        assertThat(quantityOnHand).isEqualTo(expectedQuantity);
+        assertThat(deltaSum).isEqualTo(expectedQuantity);
     }
 
     private void placeOrder(String cartId, String idempotencyKey) throws Exception {
