@@ -1,3 +1,33 @@
+export type UserRole = "CUSTOMER" | "ADMIN";
+
+export interface UserResponse {
+  id: number;
+  email: string;
+  username: string;
+  fullName: string;
+  role: UserRole;
+  createdAt: string;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  user: UserResponse;
+}
+
+export interface RegisterPayload {
+  email: string;
+  username: string;
+  password: string;
+  fullName: string;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
+}
+
 export interface CategoryResponse {
   id: number;
   name: string;

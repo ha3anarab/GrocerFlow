@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/context/AuthContext";
 import * as storeApi from "@/lib/api/store-api";
 import { ApiError, type OrderResponse } from "@/lib/api/types";
 import { formatCurrency, formatDateTime, shortUuid } from "@/lib/format";
@@ -9,11 +10,18 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 
 export default function OrdersPage() {
+  const { user, authLoading } = useAuth();
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
 
   const loadOrders = useCallback(async () => {
+    if (!user) {
+      setOrders([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -37,9 +45,20 @@ export default function OrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+    if (!user) {
+      queueMicrotask(() => {
+        setOrders([]);
+        setError(null);
+        setLoading(false);
+      });
+      return;
+    }
     let active = true;
     storeApi
       .listOrders()
@@ -71,7 +90,37 @@ export default function OrdersPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, user]);
+
+  if (authLoading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2, 3].map((row) => (
+          <div
+            key={row}
+            className="h-20 animate-pulse rounded-2xl border border-slate-200 bg-white"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs">
+        <h1 className="text-xl font-bold text-slate-900">Sign in to view your orders</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Orders are scoped to your authenticated customer account (ADR-006).
+        </p>
+        <Link
+          href="/login?next=/orders"
+          className="mt-6 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          Sign in
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

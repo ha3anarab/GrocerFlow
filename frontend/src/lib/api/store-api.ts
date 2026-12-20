@@ -1,17 +1,42 @@
 import { apiFetch } from "./client";
 import {
   ApiError,
+  type AuthResponse,
   type CartResponse,
   type CatalogItem,
   type CategoryResponse,
+  type LoginPayload,
   type OrderResponse,
   type OrderStatus,
   type PlaceOrderResult,
   type ProductResponse,
+  type RegisterPayload,
   type StockResponse,
+  type UserResponse,
 } from "./types";
 
 const BASE = "/api/v1";
+
+export async function register(payload: RegisterPayload): Promise<AuthResponse> {
+  const { data } = await apiFetch<AuthResponse>(`${BASE}/auth/register`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return data;
+}
+
+export async function login(payload: LoginPayload): Promise<AuthResponse> {
+  const { data } = await apiFetch<AuthResponse>(`${BASE}/auth/login`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return data;
+}
+
+export async function getCurrentUser(): Promise<UserResponse> {
+  const { data } = await apiFetch<UserResponse>(`${BASE}/auth/me`);
+  return data;
+}
 
 export async function listCategories(): Promise<CategoryResponse[]> {
   const { data } = await apiFetch<CategoryResponse[]>(`${BASE}/categories`);
@@ -62,12 +87,9 @@ export async function listCatalogWithStock(categoryId?: number): Promise<Catalog
   return items;
 }
 
-export async function createCart(customerId?: number | null): Promise<CartResponse> {
-  const body =
-    customerId !== undefined && customerId !== null ? JSON.stringify({ customerId }) : undefined;
+export async function createCart(): Promise<CartResponse> {
   const { data } = await apiFetch<CartResponse>(`${BASE}/carts`, {
     method: "POST",
-    body,
   });
   return data;
 }
@@ -123,23 +145,13 @@ export async function removeCartItem(
 export async function placeOrder(payload: {
   cartId: string;
   idempotencyKey: string;
-  customerId?: number | null;
 }): Promise<PlaceOrderResult> {
-  const body: {
-    cartId: string;
-    idempotencyKey: string;
-    customerId?: number;
-  } = {
-    cartId: payload.cartId,
-    idempotencyKey: payload.idempotencyKey,
-  };
-  if (payload.customerId !== undefined && payload.customerId !== null) {
-    body.customerId = payload.customerId;
-  }
-
   const { data, status } = await apiFetch<OrderResponse>(`${BASE}/orders`, {
     method: "POST",
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      cartId: payload.cartId,
+      idempotencyKey: payload.idempotencyKey,
+    }),
   });
 
   return {

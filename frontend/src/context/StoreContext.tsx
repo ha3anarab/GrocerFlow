@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -10,6 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useAuth } from "@/context/AuthContext";
 import * as storeApi from "@/lib/api/store-api";
 import {
   ApiError,
@@ -19,7 +21,9 @@ import {
   type ProductResponse,
 } from "@/lib/api/types";
 
-const CART_STORAGE_KEY = "grocerflow_cart_id";
+function cartStorageKeyForUser(userId: number): string {
+  return `grocerflow_cart_id_${userId}`;
+}
 
 function toErrorMessage(err: unknown): ApiError {
   if (err instanceof ApiError) {
@@ -57,6 +61,9 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const { user, authLoading } = useAuth();
+
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [productsById, setProductsById] = useState<Record<number, ProductResponse>>({});
@@ -69,7 +76,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [cartError, setCartError] = useState<ApiError | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
-  const initializedRef = useRef(false);
+  const catalogInitRef = useRef(false);
 
   const refreshCatalog = useCallback(async () => {
     setCatalogLoading(true);
@@ -95,10 +102,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshCart = useCallback(async () => {
+    if (!user) {
+      setCart(null);
+      setCartError(null);
+      setCartLoading(false);
+      return;
+    }
+
+    const storageKey = cartStorageKeyForUser(user.id);
     const storedId =
-      typeof window !== "undefined" ? window.localStorage.getItem(CART_STORAGE_KEY) : null;
+      typeof window !== "undefined" ? window.localStorage.getItem(storageKey) : null;
     if (!storedId) {
       setCart(null);
+      setCartError(null);
       setCartLoading(false);
       return;
     }
@@ -109,8 +125,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCart(loaded);
       setCartError(null);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        window.localStorage.removeItem(CART_STORAGE_KEY);
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        window.localStorage.removeItem(storageKey);
         setCart(null);
         setCartError(null);
       } else {
@@ -119,31 +135,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } finally {
       setCartLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    if (initializedRef.current) {
+    if (catalogInitRef.current) {
       return;
     }
-    initializedRef.current = true;
-    void refreshCatalog();
-    void refreshCart();
-  }, [refreshCatalog, refreshCart]);
+    catalogInitRef.current = true;
+    queueMicrotask(() => {
+      void refreshCatalog();
+    });
+  }, [refreshCatalog]);
+
+  useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+    queueMicrotask(() => {
+      void refreshCart();
+    });
+  }, [authLoading, user, refreshCart]);
 
   const ensureCartId = useCallback(async (): Promise<string> => {
-    if (cart?.id) {
+    if (!user) {
+      throw new ApiError({
+        status: 401,
+        title: "Authentication Required",
+        detail: "Please sign in to manage your cart.",
+      });
+    }
+    if (cart?.id && cart.customerId === user.id) {
       return cart.id;
     }
+    const storageKey = cartStorageKeyForUser(user.id);
     const storedId =
-      typeof window !== "undefined" ? window.localStorage.getItem(CART_STORAGE_KEY) : null;
+      typeof window !== "undefined" ? window.localStorage.getItem(storageKey) : null;
     if (storedId) {
       try {
         const existing = await storeApi.getCart(storedId);
         setCart(existing);
         return existing.id;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 404) {
-          window.localStorage.removeItem(CART_STORAGE_KEY);
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          window.localStorage.removeItem(storageKey);
         } else {
           throw err;
         }
@@ -151,14 +185,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     const created = await storeApi.createCart();
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(CART_STORAGE_KEY, created.id);
+      window.localStorage.setItem(storageKey, created.id);
     }
     setCart(created);
     return created.id;
-  }, [cart]);
+  }, [cart, user]);
 
   const addToCart = useCallback(
     async (productId: number, quantity: number): Promise<boolean> => {
+      if (!user) {
+        router.push("/login?next=/");
+        return false;
+      }
       const clampedQty = Math.max(1, Math.min(99, Math.trunc(quantity)));
       setCartBusy(true);
       setCartError(null);
@@ -174,12 +212,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCartBusy(false);
       }
     },
-    [ensureCartId]
+    [ensureCartId, router, user]
   );
 
   const updateCartItem = useCallback(
     async (productId: number, quantity: number): Promise<boolean> => {
-      if (!cart?.id) {
+      if (!cart?.id || !user) {
         return false;
       }
       const clampedQty = Math.max(1, Math.min(99, Math.trunc(quantity)));
@@ -196,12 +234,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCartBusy(false);
       }
     },
-    [cart]
+    [cart, user]
   );
 
   const removeFromCart = useCallback(
     async (productId: number): Promise<boolean> => {
-      if (!cart?.id) {
+      if (!cart?.id || !user) {
         return false;
       }
       setCartBusy(true);
@@ -217,7 +255,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCartBusy(false);
       }
     },
-    [cart]
+    [cart, user]
   );
 
   const openCart = useCallback(() => setIsCartOpen(true), []);

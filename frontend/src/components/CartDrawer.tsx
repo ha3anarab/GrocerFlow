@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useAuth } from "@/context/AuthContext";
 import { useStore } from "@/context/StoreContext";
 import { formatCurrency } from "@/lib/format";
 import { ErrorBanner } from "./ErrorBanner";
 
 export function CartDrawer() {
+  const { user } = useAuth();
   const {
     cart,
     productsById,
@@ -69,7 +71,35 @@ export function CartDrawer() {
             </div>
           ) : null}
 
-          {items.length === 0 ? (
+          {!user ? (
+            <div className="flex h-full flex-col items-center justify-center py-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  className="h-6 w-6"
+                >
+                  <circle cx="9" cy="21" r="1" />
+                  <circle cx="20" cy="21" r="1" />
+                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+                </svg>
+              </div>
+              <p className="mt-3 text-sm font-semibold text-slate-900">Sign in to build your cart</p>
+              <p className="mt-1 max-w-xs text-xs text-slate-500">
+                Your shopping cart is linked to your authenticated customer account.
+              </p>
+              <Link
+                href="/login?next=/"
+                onClick={closeCart}
+                className="mt-5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                Sign in
+              </Link>
+            </div>
+          ) : items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center py-12 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
                 <svg

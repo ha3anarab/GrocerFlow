@@ -1,3 +1,4 @@
+import { getStoredToken } from "./auth-storage";
 import { ApiError, type ProblemDetail } from "./types";
 
 export interface ApiFetchResult<T> {
@@ -15,6 +16,12 @@ export async function apiFetch<T>(
   }
   if (init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+  if (!headers.has("Authorization")) {
+    const token = getStoredToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
   }
 
   let response: Response;

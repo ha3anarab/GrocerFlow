@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useAuth } from "@/context/AuthContext";
 import { useStore } from "@/context/StoreContext";
 import * as storeApi from "@/lib/api/store-api";
 import { ApiError } from "@/lib/api/types";
@@ -22,6 +23,7 @@ function generateUuid(): string {
 
 export default function CheckoutPage() {
   const router = useRouter();
+  const { user, authLoading } = useAuth();
   const {
     cart,
     cartLoading,
@@ -31,7 +33,6 @@ export default function CheckoutPage() {
     openCart,
   } = useStore();
 
-  const [customerIdInput, setCustomerIdInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
   const [keyState, setKeyState] = useState<{ signature: string; key: string }>({
@@ -79,23 +80,6 @@ export default function CheckoutPage() {
 
     setSubmitError(null);
 
-    let parsedCustomerId: number | null = null;
-    const trimmedCustomerId = customerIdInput.trim();
-    if (trimmedCustomerId !== "") {
-      const parsed = Number(trimmedCustomerId);
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        setSubmitError(
-          new ApiError({
-            status: 400,
-            title: "Validation Error",
-            detail: "Customer ID must be a positive integer or left empty.",
-          })
-        );
-        return;
-      }
-      parsedCustomerId = parsed;
-    }
-
     const activeKey = idempotencyKey || generateUuid();
     if (!idempotencyKey) {
       setKeyState({ signature: cartSignature, key: activeKey });
@@ -106,7 +90,6 @@ export default function CheckoutPage() {
       const result = await storeApi.placeOrder({
         cartId: cart.id,
         idempotencyKey: activeKey,
-        customerId: parsedCustomerId,
       });
 
       await Promise.all([refreshCart(), refreshCatalog()]);
@@ -134,11 +117,28 @@ export default function CheckoutPage() {
     }
   }
 
-  if (cartLoading) {
+  if (authLoading || cartLoading) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
         <div className="h-10 w-48 animate-pulse rounded-lg bg-slate-200" />
         <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs">
+        <h1 className="text-xl font-bold text-slate-900">Sign in required</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Please sign in to your customer account before placing an order.
+        </p>
+        <Link
+          href="/login?next=/checkout"
+          className="mt-6 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          Sign in to continue
+        </Link>
       </div>
     );
   }
@@ -246,26 +246,17 @@ export default function CheckoutPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2">
           <h2 className="text-base font-bold text-slate-900">Order Details</h2>
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
-            <div>
-              <label
-                htmlFor="customer-id"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Customer ID <span className="font-normal text-slate-400">(optional)</span>
-              </label>
-              <input
-                id="customer-id"
-                type="number"
-                min={1}
-                step={1}
-                value={customerIdInput}
-                onChange={(e) => setCustomerIdInput(e.target.value)}
-                placeholder="e.g. 101"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-              />
-              <p className="mt-1 text-xs text-slate-500">
-                Optional in Phase 0 — authenticated customer identity will be added in D13
-                (ADR-006).
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Authenticated Customer
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {user.fullName}{" "}
+                <span className="font-normal text-slate-500">(@{user.username})</span>
+              </p>
+              <p className="text-xs text-slate-600">{user.email}</p>
+              <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                Customer #{user.id} · derived from JWT principal (ADR-006)
               </p>
             </div>
 

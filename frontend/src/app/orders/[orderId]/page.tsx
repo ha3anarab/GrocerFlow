@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/context/AuthContext";
 import { useStore } from "@/context/StoreContext";
 import * as storeApi from "@/lib/api/store-api";
 import { ApiError, type OrderResponse } from "@/lib/api/types";
@@ -13,6 +14,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 function OrderDetailContent() {
   const params = useParams<{ orderId: string }>();
   const searchParams = useSearchParams();
+  const { user, authLoading } = useAuth();
   const { productsById } = useStore();
 
   const orderId = params.orderId;
@@ -24,6 +26,12 @@ function OrderDetailContent() {
   const [error, setError] = useState<ApiError | null>(null);
 
   const loadOrder = useCallback(async () => {
+    if (!user) {
+      setOrder(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -42,9 +50,20 @@ function OrderDetailContent() {
     } finally {
       setLoading(false);
     }
-  }, [orderId]);
+  }, [orderId, user]);
 
   useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+    if (!user) {
+      queueMicrotask(() => {
+        setOrder(null);
+        setError(null);
+        setLoading(false);
+      });
+      return;
+    }
     let active = true;
     storeApi
       .getOrder(orderId)
@@ -71,13 +90,30 @@ function OrderDetailContent() {
     return () => {
       active = false;
     };
-  }, [orderId]);
+  }, [orderId, authLoading, user]);
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
         <div className="h-8 w-40 animate-pulse rounded-lg bg-slate-200" />
         <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs">
+        <h1 className="text-xl font-bold text-slate-900">Sign in to view this order</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Order details are protected and require authentication.
+        </p>
+        <Link
+          href={`/login?next=${encodeURIComponent(`/orders/${orderId}`)}`}
+          className="mt-6 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          Sign in
+        </Link>
       </div>
     );
   }
