@@ -15,4 +15,4 @@ Each ADR: `NNN-short-title.md` with **Status** (proposed / accepted / deprecated
 | [003](003-module-boundaries-and-data-ownership.md) | Module boundaries & data ownership | accepted | 2026-11-29 |
 | [004](004-inventory-reservation-strategy.md) | Inventory reservation strategy (conditional update vs optimistic locking) | accepted | 2026-12-20 |
 | 005 | Event publishing (outbox pattern) | planned — Phase 4 | — |
-| 006 | Authentication & authorization | planned — **D13** | — |
+| [006](006-authentication-and-authorization.md) | Authentication & authorization | accepted | 2026-12-20 |

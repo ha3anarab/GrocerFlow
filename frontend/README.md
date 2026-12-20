@@ -8,12 +8,13 @@ For starting PostgreSQL and the backend API, see the root [README.md](../README.
 
 | Route | Purpose |
 |-------|---------|
-| `/` | Browse active products, filter by category, search by name/SKU, see live stock badges (`In Stock` / `Low Stock` / `Out of Stock`), and add items to cart |
-| `/checkout` | Review order summary, enter optional `Customer ID`, view client-generated UUID `idempotencyKey`, submit order with double-submit protection, and handle `409 Conflict` stock errors **without clearing the cart** |
-| `/orders` | List persisted orders sorted newest first |
+| `/` | Browse active products, filter by category, search by name/SKU, see live stock badges (`In Stock` / `Low Stock` / `Out of Stock`), and add items to cart (redirects guests to `/login`) |
+| `/login` | Sign in (email or username) or register a new `CUSTOMER` account; includes a dev-profile demo customer helper |
+| `/checkout` | Review order summary, view authenticated customer identity (derived from JWT principal), client-generated UUID `idempotencyKey`, submit order with double-submit protection, and handle `409 Conflict` stock errors **without clearing the cart** |
+| `/orders` | List authenticated customer's orders sorted newest first (all orders for `ADMIN`) |
 | `/orders/[orderId]` | Order confirmation banner, customer info, idempotency key, snapshotted item prices, and `PENDING → CONFIRMED` status history timeline |
 
-Cart state is stored in PostgreSQL via `/api/v1/carts` and persisted across page reloads using the `grocerflow_cart_id` key in `localStorage`.
+Authentication stores the Bearer JWT in `localStorage` under `grocerflow_auth_token` (Phase 0 demo scope; see [ADR-006](../docs/adr/006-authentication-and-authorization.md)). Cart state is stored in PostgreSQL via `/api/v1/carts` and persisted per user under `grocerflow_cart_id_<userId>`.
 
 ## API Proxy & Configuration
 

@@ -51,13 +51,13 @@ Modules touched: Identity (light), Catalog, Inventory, Ordering + shared infra (
 | 2026-12-11 | Fri | **D10: Concurrency test** — two simultaneous orders for the last item → exactly one succeeds; written as a failing-then-fixed test | Overselling prevented (tested) | ✅ 2026-12-20 |
 | 2026-12-12 | Sat | **D11: Next.js Customer Store** — product list, cart, order form | First UI | ✅ 2026-12-20 |
 | 2026-12-13 | Sun | **D12: Frontend ↔ Backend integration** — full order flow from UI | Complete order flow | ✅ 2026-12-20 |
-| 2026-12-14 | Mon | **D13: Security & validation** — auth skeleton (customer login), request validation, basic authorization | First access control | ⏳ |
+| 2026-12-14 | Mon | **D13: Security & validation** — auth skeleton (customer login), request validation, basic authorization | First access control | ✅ 2026-12-20 |
 | 2026-12-15 | Tue | **D14: Integration tests & README** — tests for main flows, English README + architecture sketch | **Milestone 1 — v1 runnable** | ⏳ |
 
 ### Open design decisions (to resolve when implementing)
 
 - **D9 (ADR-004) — Reservation failure handling:** ✅ resolved 2026-12-20 — full single-transaction rollback + `409 Conflict` (cart preserved, no `CANCELLED` row persisted); atomic conditional `UPDATE` with `version = version + 1` and `productId ASC` ordering. See [ADR-004](../adr/004-inventory-reservation-strategy.md).
-- **D13 (ADR-006) — Customer identity:** Derive `customerId` from the authenticated security principal rather than the request body, and scope idempotency per customer if needed.
+- **D13 (ADR-006) — Customer identity:** ✅ resolved 2026-12-20 — stateless HS256 JWT (`identity` module, `CUSTOMER`/`ADMIN` RBAC), `customerId` derived from authenticated principal, ownership checks across carts/orders/idempotency keys. See [ADR-006](../adr/006-authentication-and-authorization.md).
 
 ## Milestone 1 — definition of done (by 2026-12-15)
 

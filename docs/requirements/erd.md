@@ -60,7 +60,7 @@ Consequence: **referential integrity across modules is application-enforced** an
 | username | varchar(50) | NOT NULL, UNIQUE | |
 | password_hash | varchar(255) | NOT NULL | |
 | full_name | varchar(100) | NOT NULL | |
-| role | varchar(20) | NOT NULL, DEFAULT `'CUSTOMER'`, CHECK (`role` IN (`'CUSTOMER'`)) | Phase 0 = customers only |
+| role | varchar(20) | NOT NULL, DEFAULT `'CUSTOMER'`, CHECK (`role` IN (`'CUSTOMER'`, `'ADMIN'`)) | D13 / ADR-006 |
 | created_at | timestamptz | NOT NULL, DEFAULT `now()` | |
 
 ### catalog
@@ -316,5 +316,5 @@ Deliberately **not** indexed in Phase 0: `products.category_id` gets a plain btr
 ## 8. Deferred / open
 
 - **ADR-004** — resolved 2026-12-20 ([004-inventory-reservation-strategy.md](../adr/004-inventory-reservation-strategy.md)): atomic conditional `UPDATE` (`version = version + 1`, `productId ASC` ordering) and full rollback + `409 Conflict` preserving the cart on reservation failure (`PENDING → CANCELLED` retained for Phase 1/4).
-- `users` table details beyond the skeleton — D13 (+ ADR-006).
+- **ADR-006** — resolved 2026-12-20 ([006-authentication-and-authorization.md](../adr/006-authentication-and-authorization.md)): `users` table (`V2__create_identity.sql`) with `CUSTOMER` and `ADMIN` roles; stateless HS256 JWT; ownership checks on carts/orders/idempotency keys.
 - Multi-location stock, partial fulfillment, delivery slots — Phase 2/3 per requirements §7 backlog.

@@ -14,9 +14,9 @@ Java 21 · Spring Boot 4.2.0 · PostgreSQL 17 + Flyway · Next.js 16 / TypeScrip
 ├── docs/
 │   ├── requirements/          # product requirements (D1), ERD (D2), decision record
 │   ├── plan/                  # phase0-plan.md — D1–D14 day-by-day plan + milestones
-│   └── adr/                   # architecture decision records (001–004 + index)
+│   └── adr/                   # architecture decision records (001–004, 006 + index)
 ├── frontend/                  # Next.js 16 + TypeScript + Tailwind CSS Customer Store
-├── src/main/java/             # backend (modular monolith: catalog / inventory / ordering / shared)
+├── src/main/java/             # backend (modular monolith: identity / catalog / inventory / ordering / shared)
 ├── src/main/resources/        # config, Flyway migrations (db/migration/) & dev seed (db/seed/)
 ├── src/test/java/             # unit + Testcontainers integration & concurrency tests
 ├── pom.xml                    # Maven build
@@ -32,7 +32,7 @@ Java 21 · Spring Boot 4.2.0 · PostgreSQL 17 + Flyway · Next.js 16 / TypeScrip
 | [ERD / database design](docs/requirements/erd.md) | entities, constraints, index strategy, invariants |
 | [Decision record](docs/requirements/decision-record.md) | stack + architecture decisions and what is deliberately deferred |
 | [Phase 0 plan](docs/plan/phase0-plan.md) | day-by-day build plan, milestone 1 definition of done |
-| [ADRs](docs/adr/README.md) | modular monolith · PostgreSQL · module boundaries · inventory reservation strategy |
+| [ADRs](docs/adr/README.md) | modular monolith · PostgreSQL · module boundaries · inventory reservation · auth & authorization |
 | [Frontend guide](frontend/README.md) | Customer Store pages, API proxy configuration, and frontend commands |
 
 ## Getting started (full stack locally)
@@ -51,7 +51,10 @@ Java 21 · Spring Boot 4.2.0 · PostgreSQL 17 + Flyway · Next.js 16 / TypeScrip
    docker compose up -d postgres
    ```
 
-2. **Start the Spring Boot backend** with the `dev` profile (applies Flyway `V1` schema and idempotent `R__dev_seed.sql` with 4 sample grocery products):
+2. **Start the Spring Boot backend** with the `dev` profile (applies Flyway `V1`+`V2` schemas and idempotent `R__dev_seed.sql` with 4 sample grocery products and 2 demo accounts):
+
+   - Customer: `customer@grocerflow.local` / `Password123!` (`CUSTOMER`)
+   - Admin: `admin@grocerflow.local` / `AdminPass123!` (`ADMIN`)
 
    ```powershell
    # Windows (PowerShell)
