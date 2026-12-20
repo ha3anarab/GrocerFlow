@@ -8,8 +8,6 @@ public record PlaceOrderRequest(
     UUID cartId,
 
     @NotNull(message = "idempotencyKey is required")
-    UUID idempotencyKey,
-
-    Long customerId
+    UUID idempotencyKey
 ) {
 }

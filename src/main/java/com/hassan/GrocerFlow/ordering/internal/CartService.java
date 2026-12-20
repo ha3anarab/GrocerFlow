@@ -2,11 +2,14 @@ package com.hassan.GrocerFlow.ordering.internal;
 
 import com.hassan.GrocerFlow.catalog.CatalogApi;
 import com.hassan.GrocerFlow.catalog.ProductSummary;
+import com.hassan.GrocerFlow.identity.AuthenticatedUser;
 import com.hassan.GrocerFlow.shared.ConflictException;
+import com.hassan.GrocerFlow.shared.ForbiddenException;
 import com.hassan.GrocerFlow.shared.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -22,19 +25,18 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse createCart(CreateCartRequest request) {
-        Long customerId = (request != null) ? request.customerId() : null;
-        Cart saved = cartRepository.saveAndFlush(Cart.builder().customerId(customerId).build());
+    public CartResponse createCart(AuthenticatedUser currentUser) {
+        Cart saved = cartRepository.saveAndFlush(Cart.builder().customerId(currentUser.id()).build());
         return CartResponse.from(saved);
     }
 
-    public CartResponse getCart(UUID cartId) {
-        return CartResponse.from(getRequiredCart(cartId));
+    public CartResponse getCart(UUID cartId, AuthenticatedUser currentUser) {
+        return CartResponse.from(getRequiredOwnedCart(cartId, currentUser));
     }
 
     @Transactional
-    public CartResponse addItem(UUID cartId, AddCartItemRequest request) {
-        Cart cart = getRequiredCart(cartId);
+    public CartResponse addItem(UUID cartId, AddCartItemRequest request, AuthenticatedUser currentUser) {
+        Cart cart = getRequiredOwnedCart(cartId, currentUser);
         ProductSummary product = getRequiredActiveProduct(request.productId());
         cart.addOrIncrementItem(product.id(), request.quantity(), product.unitPrice());
         Cart saved = cartRepository.saveAndFlush(cart);
@@ -42,8 +44,13 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse updateItem(UUID cartId, Long productId, UpdateCartItemRequest request) {
-        Cart cart = getRequiredCart(cartId);
+    public CartResponse updateItem(
+        UUID cartId,
+        Long productId,
+        UpdateCartItemRequest request,
+        AuthenticatedUser currentUser
+    ) {
+        Cart cart = getRequiredOwnedCart(cartId, currentUser);
         ProductSummary product = getRequiredActiveProduct(productId);
         cart.updateItemQuantity(product.id(), request.quantity(), product.unitPrice());
         Cart saved = cartRepository.saveAndFlush(cart);
@@ -51,16 +58,20 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse removeItem(UUID cartId, Long productId) {
-        Cart cart = getRequiredCart(cartId);
+    public CartResponse removeItem(UUID cartId, Long productId, AuthenticatedUser currentUser) {
+        Cart cart = getRequiredOwnedCart(cartId, currentUser);
         cart.removeItem(productId);
         Cart saved = cartRepository.saveAndFlush(cart);
         return CartResponse.from(saved);
     }
 
-    private Cart getRequiredCart(UUID cartId) {
-        return cartRepository.findByIdWithItems(cartId)
+    private Cart getRequiredOwnedCart(UUID cartId, AuthenticatedUser currentUser) {
+        Cart cart = cartRepository.findByIdWithItems(cartId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found: " + cartId));
+        if (!Objects.equals(cart.getCustomerId(), currentUser.id())) {
+            throw new ForbiddenException("You do not have access to this cart");
+        }
+        return cart;
     }
 
     private ProductSummary getRequiredActiveProduct(Long productId) {

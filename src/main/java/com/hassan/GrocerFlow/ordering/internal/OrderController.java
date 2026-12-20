@@ -1,8 +1,11 @@
 package com.hassan.GrocerFlow.ordering.internal;
 
+import com.hassan.GrocerFlow.identity.AuthenticatedUser;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,8 +22,11 @@ public class OrderController {
     }
 
     @PostMapping
-    public ResponseEntity<OrderResponse> placeOrder(@Valid @RequestBody PlaceOrderRequest request) {
-        PlaceOrderResult result = orderService.placeOrder(request);
+    public ResponseEntity<OrderResponse> placeOrder(
+        @Valid @RequestBody PlaceOrderRequest request,
+        @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        PlaceOrderResult result = orderService.placeOrder(request, currentUser);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(result.order());
     }
@@ -28,18 +34,25 @@ public class OrderController {
     @GetMapping
     public List<OrderResponse> listOrders(
         @RequestParam(required = false) OrderStatus status,
-        @RequestParam(required = false) Long customerId
+        @RequestParam(required = false) @Positive Long customerId,
+        @AuthenticationPrincipal AuthenticatedUser currentUser
     ) {
-        return orderService.listOrders(status, customerId);
+        return orderService.listOrders(status, customerId, currentUser);
     }
 
     @GetMapping("/{orderId}")
-    public OrderResponse getOrder(@PathVariable UUID orderId) {
-        return orderService.getOrder(orderId);
+    public OrderResponse getOrder(
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        return orderService.getOrder(orderId, currentUser);
     }
 
     @GetMapping("/{orderId}/history")
-    public List<OrderStatusHistoryResponse> getOrderHistory(@PathVariable UUID orderId) {
-        return orderService.getOrderHistory(orderId);
+    public List<OrderStatusHistoryResponse> getOrderHistory(
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        return orderService.getOrderHistory(orderId, currentUser);
     }
 }

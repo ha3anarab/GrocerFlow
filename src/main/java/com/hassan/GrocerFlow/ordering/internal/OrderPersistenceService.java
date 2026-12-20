@@ -2,10 +2,12 @@ package com.hassan.GrocerFlow.ordering.internal;
 
 import com.hassan.GrocerFlow.catalog.CatalogApi;
 import com.hassan.GrocerFlow.catalog.ProductSummary;
+import com.hassan.GrocerFlow.identity.AuthenticatedUser;
 import com.hassan.GrocerFlow.inventory.InventoryApi;
 import com.hassan.GrocerFlow.inventory.ReservationLine;
 import com.hassan.GrocerFlow.shared.BadRequestException;
 import com.hassan.GrocerFlow.shared.ConflictException;
+import com.hassan.GrocerFlow.shared.ForbiddenException;
 import com.hassan.GrocerFlow.shared.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,12 +49,19 @@ class OrderPersistenceService {
     }
 
     @Transactional
-    PlaceOrderResult createOrderFromCart(UUID cartId, String idempotencyKey, Long customerId) {
+    PlaceOrderResult createOrderFromCart(UUID cartId, String idempotencyKey, AuthenticatedUser currentUser) {
         Cart cart = cartRepository.findByIdForUpdate(cartId)
             .orElseThrow(() -> new ResourceNotFoundException("Cart not found: " + cartId));
 
+        if (!Objects.equals(cart.getCustomerId(), currentUser.id())) {
+            throw new ForbiddenException("You do not have access to this cart");
+        }
+
         Optional<OrderResponse> existingAfterLock = findByIdempotencyKey(idempotencyKey);
         if (existingAfterLock.isPresent()) {
+            if (!Objects.equals(existingAfterLock.get().customerId(), currentUser.id())) {
+                throw new ConflictException("Idempotency key conflicts with an existing order");
+            }
             return new PlaceOrderResult(existingAfterLock.get(), false);
         }
 
@@ -83,8 +92,7 @@ class OrderPersistenceService {
             })
             .toList();
 
-        Long effectiveCustomerId = (customerId != null) ? customerId : cart.getCustomerId();
-        Order order = Order.createPending(idempotencyKey, effectiveCustomerId, lines);
+        Order order = Order.createPending(idempotencyKey, currentUser.id(), lines);
         Order saved = orderRepository.saveAndFlush(order);
 
         List<ReservationLine> reservationLines = lines.stream()
@@ -100,30 +108,41 @@ class OrderPersistenceService {
         return new PlaceOrderResult(OrderResponse.from(saved, saved.getStatusHistory()), true);
     }
 
-    OrderResponse getOrder(UUID orderId) {
+    OrderResponse getOrder(UUID orderId, AuthenticatedUser currentUser) {
         Order order = orderRepository.findByIdWithItems(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        assertOrderAccess(order, currentUser);
         List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(orderId);
         return OrderResponse.from(order, history);
     }
 
-    List<OrderStatusHistoryResponse> getOrderHistory(UUID orderId) {
-        if (!orderRepository.existsById(orderId)) {
-            throw new ResourceNotFoundException("Order not found: " + orderId);
-        }
+    List<OrderStatusHistoryResponse> getOrderHistory(UUID orderId, AuthenticatedUser currentUser) {
+        Order order = orderRepository.findById(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        assertOrderAccess(order, currentUser);
         return historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(orderId).stream()
             .map(OrderStatusHistoryResponse::from)
             .toList();
     }
 
-    List<OrderResponse> listOrders(OrderStatus status, Long customerId) {
+    List<OrderResponse> listOrders(OrderStatus status, Long requestedCustomerId, AuthenticatedUser currentUser) {
+        Long effectiveCustomerId;
+        if (currentUser.isAdmin()) {
+            effectiveCustomerId = requestedCustomerId;
+        } else {
+            if (requestedCustomerId != null && !requestedCustomerId.equals(currentUser.id())) {
+                throw new ForbiddenException("Customers can only view their own orders");
+            }
+            effectiveCustomerId = currentUser.id();
+        }
+
         List<Order> orders;
-        if (status != null && customerId != null) {
-            orders = orderRepository.findAllByStatusAndCustomerIdWithItems(status, customerId);
+        if (status != null && effectiveCustomerId != null) {
+            orders = orderRepository.findAllByStatusAndCustomerIdWithItems(status, effectiveCustomerId);
         } else if (status != null) {
             orders = orderRepository.findAllByStatusWithItems(status);
-        } else if (customerId != null) {
-            orders = orderRepository.findAllByCustomerIdWithItems(customerId);
+        } else if (effectiveCustomerId != null) {
+            orders = orderRepository.findAllByCustomerIdWithItems(effectiveCustomerId);
         } else {
             orders = orderRepository.findAllWithItems();
         }
@@ -141,5 +160,11 @@ class OrderPersistenceService {
         return orders.stream()
             .map(order -> OrderResponse.from(order, historyByOrderId.getOrDefault(order.getId(), List.of())))
             .toList();
+    }
+
+    private void assertOrderAccess(Order order, AuthenticatedUser currentUser) {
+        if (!currentUser.isAdmin() && !Objects.equals(order.getCustomerId(), currentUser.id())) {
+            throw new ForbiddenException("You do not have access to this order");
+        }
     }
 }

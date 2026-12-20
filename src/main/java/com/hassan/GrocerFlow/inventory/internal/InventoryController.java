@@ -1,6 +1,7 @@
 package com.hassan.GrocerFlow.inventory.internal;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,21 +24,21 @@ public class InventoryController {
     }
 
     @GetMapping("/{productId}")
-    public StockResponse getStock(@PathVariable Long productId) {
+    public StockResponse getStock(@PathVariable @Positive Long productId) {
         return inventoryService.getStockByProductId(productId);
     }
 
     @PostMapping("/{productId}/movements")
     @ResponseStatus(HttpStatus.CREATED)
     public StockMovementResponse recordMovement(
-        @PathVariable Long productId,
+        @PathVariable @Positive Long productId,
         @Valid @RequestBody RecordStockMovementRequest request
     ) {
         return inventoryService.recordMovement(productId, request);
     }
 
     @GetMapping("/{productId}/movements")
-    public List<StockMovementResponse> listMovements(@PathVariable Long productId) {
+    public List<StockMovementResponse> listMovements(@PathVariable @Positive Long productId) {
         return inventoryService.listMovements(productId);
     }
 }

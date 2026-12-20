@@ -3,9 +3,11 @@ package com.hassan.GrocerFlow.ordering.internal;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 public record AddCartItemRequest(
     @NotNull(message = "productId is required")
+    @Positive(message = "productId must be positive")
     Long productId,
 
     @NotNull(message = "quantity is required")

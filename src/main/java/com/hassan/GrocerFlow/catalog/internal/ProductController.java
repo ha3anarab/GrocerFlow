@@ -1,6 +1,7 @@
 package com.hassan.GrocerFlow.catalog.internal;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,29 +25,32 @@ public class ProductController {
 
     @GetMapping
     public List<ProductResponse> listProducts(
-        @RequestParam(required = false) Long categoryId,
+        @RequestParam(required = false) @Positive Long categoryId,
         @RequestParam(defaultValue = "false") boolean includeInactive
     ) {
         return productService.listProducts(categoryId, includeInactive);
     }
 
     @GetMapping("/{id}")
-    public ProductResponse getProduct(@PathVariable Long id) {
+    public ProductResponse getProduct(@PathVariable @Positive Long id) {
         return productService.getProduct(id);
     }
 
     @PutMapping("/{id}")
-    public ProductResponse updateProduct(@PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
+    public ProductResponse updateProduct(
+        @PathVariable @Positive Long id,
+        @Valid @RequestBody UpdateProductRequest request
+    ) {
         return productService.updateProduct(id, request);
     }
 
     @PatchMapping("/{id}/deactivate")
-    public ProductResponse deactivateProduct(@PathVariable Long id) {
+    public ProductResponse deactivateProduct(@PathVariable @Positive Long id) {
         return productService.deactivateProduct(id);
     }
 
     @PatchMapping("/{id}/activate")
-    public ProductResponse activateProduct(@PathVariable Long id) {
+    public ProductResponse activateProduct(@PathVariable @Positive Long id) {
         return productService.activateProduct(id);
     }
 }

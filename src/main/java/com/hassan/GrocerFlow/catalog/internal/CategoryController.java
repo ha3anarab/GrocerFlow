@@ -1,6 +1,7 @@
 package com.hassan.GrocerFlow.catalog.internal;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,7 +29,10 @@ public class CategoryController {
     }
 
     @PutMapping("/{id}")
-    public CategoryResponse updateCategory(@PathVariable Long id, @Valid @RequestBody UpdateCategoryRequest request) {
+    public CategoryResponse updateCategory(
+        @PathVariable @Positive Long id,
+        @Valid @RequestBody UpdateCategoryRequest request
+    ) {
         return categoryService.updateCategory(id, request);
     }
 }
