@@ -1,11 +1,11 @@
 package com.hassan.GrocerFlow.ordering.internal;
 
+import com.hassan.GrocerFlow.shared.AuditableEntity;
 import com.hassan.GrocerFlow.shared.BadRequestException;
 import com.hassan.GrocerFlow.shared.ConflictException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -26,15 +27,12 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 @Entity
 @Table(name = "orders")
-@EntityListeners(AuditingEntityListener.class)
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Order {
+public class Order extends AuditableEntity {
 
     static final BigDecimal MAX_TOTAL_AMOUNT = new BigDecimal("9999999999.99");
 
@@ -58,9 +56,9 @@ public class Order {
     @Column(name = "placed_at")
     private Instant placedAt;
 
-    @CreatedDate
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt;
+    @Version
+    @Column(nullable = false)
+    private Long version;
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id ASC")
@@ -73,7 +71,8 @@ public class Order {
     record OrderLineSpec(Long productId, int quantity, BigDecimal unitPrice) {
     }
 
-    private Order(String idempotencyKey, Long customerId, List<OrderLineSpec> lines) {
+    private Order(String idempotencyKey, Long customerId, List<OrderLineSpec> lines, OrderActor actor) {
+        Objects.requireNonNull(actor, "Order actor must not be null");
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 36) {
             throw new IllegalArgumentException("Idempotency key must be non-blank and <= 36 characters");
         }
@@ -102,32 +101,71 @@ public class Order {
             throw new BadRequestException("Order total exceeds maximum supported amount of " + MAX_TOTAL_AMOUNT);
         }
         this.totalAmount = scaledTotal;
-        this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.PENDING, "ORDER_CREATED", Instant.now()));
+        this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.PENDING, "ORDER_CREATED", Instant.now(), actor));
     }
 
-    static Order createPending(String idempotencyKey, Long customerId, List<OrderLineSpec> lines) {
-        return new Order(idempotencyKey, customerId, lines);
+    static Order createPending(String idempotencyKey, Long customerId, List<OrderLineSpec> lines, OrderActor actor) {
+        return new Order(idempotencyKey, customerId, lines, actor);
     }
 
-    void confirm(Instant confirmedAt) {
-        if (this.status != OrderStatus.PENDING) {
+    void confirm(Instant confirmedAt, OrderActor actor) {
+        Objects.requireNonNull(actor, "Order actor must not be null");
+        if (!this.status.canTransitionTo(OrderStatus.CONFIRMED)) {
             throw new ConflictException("Cannot transition order from " + this.status + " to CONFIRMED");
         }
         Instant timestamp = (confirmedAt != null) ? confirmedAt : Instant.now();
         this.status = OrderStatus.CONFIRMED;
         this.placedAt = timestamp;
-        this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.CONFIRMED, "STOCK_RESERVED", timestamp));
+        touchUpdatedAt();
+        this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.CONFIRMED, "STOCK_RESERVED", timestamp, actor));
     }
 
-    void cancel(String reason) {
-        if (this.status != OrderStatus.PENDING) {
+    void cancel(String reason, OrderActor actor) {
+        Objects.requireNonNull(actor, "Order actor must not be null");
+        if (!this.status.canTransitionTo(OrderStatus.CANCELLED)) {
+            if (this.status.isPastCutoff()) {
+                throw new ConflictException("Order cannot be cancelled after picking has started (current status: " + this.status + ")");
+            }
             throw new ConflictException("Cannot transition order from " + this.status + " to CANCELLED");
         }
-        String normalizedReason = (reason == null || reason.isBlank()) ? "CANCELLED" : reason.trim();
-        if (normalizedReason.length() > 255) {
-            normalizedReason = normalizedReason.substring(0, 255);
+        if (this.status == OrderStatus.PENDING && actor.role() == OrderActorRole.CUSTOMER) {
+            throw new ConflictException("Customers can only cancel CONFIRMED orders (current status: PENDING)");
         }
+        String normalizedReason = normalizeReason(reason, "CANCELLED");
         this.status = OrderStatus.CANCELLED;
-        this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.CANCELLED, normalizedReason, Instant.now()));
+        touchUpdatedAt();
+        this.statusHistory.add(new OrderStatusHistory(this, OrderStatus.CANCELLED, normalizedReason, Instant.now(), actor));
+    }
+
+    void transitionTo(OrderStatus targetStatus, String reason, OrderActor actor) {
+        Objects.requireNonNull(targetStatus, "Target order status must not be null");
+        Objects.requireNonNull(actor, "Order actor must not be null");
+        if (targetStatus == OrderStatus.CONFIRMED) {
+            throw new ConflictException("Use confirm() to transition order to CONFIRMED");
+        }
+        if (targetStatus == OrderStatus.CANCELLED) {
+            throw new ConflictException("Use cancel() to cancel an order");
+        }
+        if (!this.status.canTransitionTo(targetStatus)) {
+            throw new ConflictException("Cannot transition order from " + this.status + " to " + targetStatus);
+        }
+        String normalizedReason = normalizeReason(reason, "STATUS_TRANSITION:" + targetStatus.name());
+        this.status = targetStatus;
+        touchUpdatedAt();
+        this.statusHistory.add(new OrderStatusHistory(this, targetStatus, normalizedReason, Instant.now(), actor));
+    }
+
+    void assertModifiable() {
+        if (!this.status.isModifiable()) {
+            if (this.status.isPastCutoff()) {
+                throw new ConflictException("Order cannot be modified after picking has started (current status: " + this.status + ")");
+            }
+            throw new ConflictException("Order can only be modified in CONFIRMED status (current status: " + this.status + ")");
+        }
+    }
+
+    private static String normalizeReason(String reason, String defaultReason) {
+        String normalized = (reason == null || reason.isBlank()) ? defaultReason : reason.trim();
+        return (normalized.length() > 255) ? normalized.substring(0, 255) : normalized;
     }
 }

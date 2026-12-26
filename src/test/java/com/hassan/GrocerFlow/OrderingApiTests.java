@@ -10,7 +10,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -199,12 +201,18 @@ class OrderingApiTests extends IntegrationTestSupport {
             .andExpect(jsonPath("$.status").value("CONFIRMED"))
             .andExpect(jsonPath("$.totalAmount").value(14.50))
             .andExpect(jsonPath("$.placedAt").isNotEmpty())
+            .andExpect(jsonPath("$.updatedAt").isNotEmpty())
+            .andExpect(jsonPath("$.version").value(greaterThanOrEqualTo(1)))
             .andExpect(jsonPath("$.items", hasSize(2)))
             .andExpect(jsonPath("$.statusHistory", hasSize(2)))
             .andExpect(jsonPath("$.statusHistory[0].status").value("PENDING"))
             .andExpect(jsonPath("$.statusHistory[0].reason").value("ORDER_CREATED"))
+            .andExpect(jsonPath("$.statusHistory[0].actorId").value(customer.userId()))
+            .andExpect(jsonPath("$.statusHistory[0].actorRole").value("CUSTOMER"))
             .andExpect(jsonPath("$.statusHistory[1].status").value("CONFIRMED"))
             .andExpect(jsonPath("$.statusHistory[1].reason").value("STOCK_RESERVED"))
+            .andExpect(jsonPath("$.statusHistory[1].actorId").value(nullValue()))
+            .andExpect(jsonPath("$.statusHistory[1].actorRole").value("SYSTEM"))
             .andReturn();
 
         String orderId = JsonPath.read(orderResult.getResponse().getContentAsString(), "$.id");

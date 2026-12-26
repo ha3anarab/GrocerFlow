@@ -41,10 +41,20 @@ public class OrderStatusHistory {
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt;
 
-    OrderStatusHistory(Order order, OrderStatus status, String reason, Instant occurredAt) {
+    @Column(name = "actor_id", updatable = false)
+    private Long actorId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "actor_role", updatable = false, length = 20)
+    private OrderActorRole actorRole;
+
+    OrderStatusHistory(Order order, OrderStatus status, String reason, Instant occurredAt, OrderActor actor) {
         this.order = Objects.requireNonNull(order, "Order must not be null");
         this.status = Objects.requireNonNull(status, "Order status must not be null");
         this.reason = reason;
         this.occurredAt = (occurredAt != null) ? occurredAt : Instant.now();
+        OrderActor nonNullActor = Objects.requireNonNull(actor, "Order actor must not be null");
+        this.actorId = nonNullActor.id();
+        this.actorRole = nonNullActor.role();
     }
 }

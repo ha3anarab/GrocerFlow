@@ -92,7 +92,7 @@ class OrderPersistenceService {
             })
             .toList();
 
-        Order order = Order.createPending(idempotencyKey, currentUser.id(), lines);
+        Order order = Order.createPending(idempotencyKey, currentUser.id(), lines, OrderActor.of(currentUser));
         Order saved = orderRepository.saveAndFlush(order);
 
         List<ReservationLine> reservationLines = lines.stream()
@@ -100,7 +100,7 @@ class OrderPersistenceService {
             .toList();
         inventoryApi.reserveForOrder(saved.getId(), reservationLines);
 
-        saved.confirm(Instant.now());
+        saved.confirm(Instant.now(), OrderActor.system());
         saved = orderRepository.saveAndFlush(saved);
 
         cart.clearItems();

@@ -13,6 +13,8 @@ public record OrderResponse(
     BigDecimal totalAmount,
     Instant placedAt,
     Instant createdAt,
+    Instant updatedAt,
+    Long version,
     List<OrderItemResponse> items,
     List<OrderStatusHistoryResponse> statusHistory
 ) {
@@ -32,6 +34,8 @@ public record OrderResponse(
             order.getTotalAmount(),
             order.getPlacedAt(),
             order.getCreatedAt(),
+            order.getUpdatedAt(),
+            order.getVersion(),
             itemResponses,
             historyResponses
         );

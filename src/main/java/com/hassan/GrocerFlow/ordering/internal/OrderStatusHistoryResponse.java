@@ -6,7 +6,9 @@ public record OrderStatusHistoryResponse(
     Long id,
     OrderStatus status,
     String reason,
-    Instant occurredAt
+    Instant occurredAt,
+    Long actorId,
+    OrderActorRole actorRole
 ) {
 
     static OrderStatusHistoryResponse from(OrderStatusHistory entry) {
@@ -14,7 +16,9 @@ public record OrderStatusHistoryResponse(
             entry.getId(),
             entry.getStatus(),
             entry.getReason(),
-            entry.getOccurredAt()
+            entry.getOccurredAt(),
+            entry.getActorId(),
+            entry.getActorRole()
         );
     }
 }
