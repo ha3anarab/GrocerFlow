@@ -1,7 +1,7 @@
 # GrocerFlow — Phase 1 Execution Plan (Core Commerce)
 
 - **Window:** `2026-12-25 → 2027-01-10` (14 build sessions, Wednesdays FREE)
-- **Status:** ACTIVE — `P1-D1` complete (`2026-12-25`)
+- **Status:** ACTIVE — `P1-D2` complete (`2026-12-26`)
 - **Predecessor:** [phase0-plan.md](phase0-plan.md) (Milestone 1 COMPLETE & pushed, `65/65` backend tests green)
 - **Architecture & Requirements:** [phase1-requirements.md](../requirements/phase1-requirements.md) · [ADR-007](../adr/007-order-lifecycle-cancellation-and-delta-modification.md) · [ADR-008](../adr/008-refresh-token-rotation-and-cookie-hardening.md)
 
@@ -14,7 +14,7 @@
 | Code | Date | Day | Focus | Deliverable | Status |
 |---|---|---|---|---|---|
 | **P1-D1** | 2026-12-25 | Fri | Phase 1 Requirements, ERD delta, `ADR-007`, `ADR-008`, plan | Locked Phase 1 docs in `docs/` | **DONE (2026-12-25)** |
-| **P1-D2** | 2026-12-27 | Sun | Flyway `V4` + full `OrderStatus` state machine + `actor_id/role` audit | Green migration + state-machine unit tests | TODO |
+| **P1-D2** | 2026-12-27 | Sun | Flyway `V4` + full `OrderStatus` state machine + `actor_id/role` audit | Green migration + state-machine unit tests | **DONE (2026-12-26; 77/77 tests green)** |
 | **P1-D3** | 2026-12-28 | Mon | `InventoryApi.releaseForOrder` (`productId ASC`, conditional update, `RELEASE` movement) | Release unit/integration tests + Invariant I2 proof | TODO |
 | **P1-D4** | 2026-12-29 | Tue | `POST /orders/{id}/cancel` + `POST /orders/{id}/transition` (Admin cutoff) | APIs + cutoff rejection test (`PICKING` → `409`) | TODO |
 | — | 2026-12-30 | Wed | **REST (shift day)** | — | — |
