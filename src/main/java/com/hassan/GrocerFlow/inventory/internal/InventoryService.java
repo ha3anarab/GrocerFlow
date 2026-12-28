@@ -202,6 +202,82 @@ public class InventoryService implements InventoryApi {
         reservationRepository.saveAllAndFlush(reservations);
     }
 
+    @Override
+    @Transactional
+    public void releaseForOrder(UUID orderId, String reference) {
+        if (orderId == null) {
+            throw new IllegalArgumentException("Order id must not be null");
+        }
+        if (reference == null || reference.isBlank()) {
+            throw new IllegalArgumentException("Release reference must not be null or blank");
+        }
+        String normalizedReference = reference.trim();
+        if (normalizedReference.length() > 100) {
+            throw new IllegalArgumentException("Release reference must not exceed 100 characters");
+        }
+
+        List<ActiveReservation> activeReservations =
+            reservationRepository.findProjectionsByOrderIdAndStatusOrderByProductIdAsc(
+                orderId,
+                ReservationStatus.ACTIVE
+            );
+
+        if (activeReservations.isEmpty()) {
+            log.debug("No active reservations to release for order {}", orderId);
+            return;
+        }
+
+        List<Long> productIds = activeReservations.stream()
+            .map(ActiveReservation::productId)
+            .toList();
+
+        Map<Long, Long> stockIdByProductId = new HashMap<>();
+        for (StockIdMapping row : stockRepository.findStockIdsByProductIdIn(productIds)) {
+            stockIdByProductId.put(row.productId(), row.id());
+        }
+
+        for (ActiveReservation reservation : activeReservations) {
+            if (!stockIdByProductId.containsKey(reservation.productId())) {
+                throw new IllegalStateException(
+                    "Stock record missing for product " + reservation.productId() + " while releasing order " + orderId
+                );
+            }
+        }
+
+        List<StockMovement> movements = new ArrayList<>(activeReservations.size());
+
+        for (ActiveReservation reservation : activeReservations) {
+            int releasedRows = reservationRepository.markReleasedIfActive(reservation.id());
+            if (releasedRows != 1) {
+                log.warn(
+                    "Release conflict for order {}: reservation {} (product {}) already released",
+                    orderId, reservation.id(), reservation.productId()
+                );
+                throw new ConflictException("Reservation already released for order " + orderId);
+            }
+
+            int updatedStockRows = stockRepository.incrementStock(reservation.productId(), reservation.quantity());
+            if (updatedStockRows != 1) {
+                throw new IllegalStateException(
+                    "Stock record missing for product " + reservation.productId() + " while releasing order " + orderId
+                );
+            }
+
+            Stock stockRef = stockRepository.getReferenceById(stockIdByProductId.get(reservation.productId()));
+            movements.add(
+                StockMovement.builder()
+                    .stock(stockRef)
+                    .productId(reservation.productId())
+                    .type(MovementType.RELEASE)
+                    .quantityDelta(reservation.quantity())
+                    .reference(normalizedReference)
+                    .build()
+            );
+        }
+
+        stockMovementRepository.saveAllAndFlush(movements);
+    }
+
     private static ConflictException insufficientStock(Long productId) {
         return new ConflictException("Insufficient stock for product " + productId);
     }

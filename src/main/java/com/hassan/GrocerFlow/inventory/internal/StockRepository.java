@@ -31,4 +31,14 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
            AND quantity_on_hand >= :quantity
         """, nativeQuery = true)
     int decrementIfAvailable(@Param("productId") Long productId, @Param("quantity") int quantity);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = false)
+    @Query(value = """
+        UPDATE stock
+           SET quantity_on_hand = quantity_on_hand + :quantity,
+               version = version + 1,
+               updated_at = now()
+         WHERE product_id = :productId
+        """, nativeQuery = true)
+    int incrementStock(@Param("productId") Long productId, @Param("quantity") int quantity);
 }

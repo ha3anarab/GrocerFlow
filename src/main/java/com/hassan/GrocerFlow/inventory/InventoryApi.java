@@ -14,4 +14,12 @@ public interface InventoryApi {
      * when any line has no stock row or insufficient quantity.
      */
     void reserveForOrder(UUID orderId, List<ReservationLine> lines);
+
+    /**
+     * Atomically releases all active reservations for an order inside the caller's transaction,
+     * restoring stock quantities and appending {@code RELEASE} ledger movements in ascending
+     * {@code productId} order. Safe no-op when no active reservations exist; throws
+     * {@code ConflictException} on concurrent double-release.
+     */
+    void releaseForOrder(UUID orderId, String reference);
 }
