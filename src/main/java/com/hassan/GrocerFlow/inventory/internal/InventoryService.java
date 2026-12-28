@@ -3,6 +3,7 @@ package com.hassan.GrocerFlow.inventory.internal;
 import com.hassan.GrocerFlow.catalog.CatalogApi;
 import com.hassan.GrocerFlow.catalog.ProductSummary;
 import com.hassan.GrocerFlow.inventory.InventoryApi;
+import com.hassan.GrocerFlow.inventory.ReservationDelta;
 import com.hassan.GrocerFlow.inventory.ReservationLine;
 import com.hassan.GrocerFlow.inventory.StockSummary;
 import com.hassan.GrocerFlow.shared.BadRequestException;
@@ -273,6 +274,139 @@ public class InventoryService implements InventoryApi {
                     .reference(normalizedReference)
                     .build()
             );
+        }
+
+        stockMovementRepository.saveAllAndFlush(movements);
+    }
+
+    @Override
+    @Transactional
+    public void adjustReservationsForOrder(UUID orderId, List<ReservationDelta> deltas, String reference) {
+        if (orderId == null) {
+            throw new IllegalArgumentException("Order id must not be null");
+        }
+        if (deltas == null) {
+            throw new IllegalArgumentException("Reservation deltas must not be null");
+        }
+        if (reference == null || reference.isBlank()) {
+            throw new IllegalArgumentException("Adjustment reference must not be null or blank");
+        }
+        String normalizedReference = reference.trim();
+        if (normalizedReference.length() > 100) {
+            throw new IllegalArgumentException("Adjustment reference must not exceed 100 characters");
+        }
+
+        Set<Long> seenProducts = new HashSet<>();
+        for (ReservationDelta item : deltas) {
+            if (item == null) {
+                throw new IllegalArgumentException("Reservation delta must not be null");
+            }
+            if (!seenProducts.add(item.productId())) {
+                throw new IllegalArgumentException("Duplicate product in reservation deltas: " + item.productId());
+            }
+        }
+
+        List<ReservationDelta> sortedDeltas = deltas.stream()
+            .filter(item -> item.delta() != 0)
+            .sorted(Comparator.comparing(ReservationDelta::productId))
+            .toList();
+
+        if (sortedDeltas.isEmpty()) {
+            log.debug("No non-zero reservation deltas to apply for order {}", orderId);
+            return;
+        }
+
+        List<Long> productIds = sortedDeltas.stream()
+            .map(ReservationDelta::productId)
+            .toList();
+
+        Map<Long, Long> stockIdByProductId = new HashMap<>();
+        for (StockIdMapping row : stockRepository.findStockIdsByProductIdIn(productIds)) {
+            stockIdByProductId.put(row.productId(), row.id());
+        }
+
+        for (ReservationDelta item : sortedDeltas) {
+            if (item.delta() > 0 && !stockIdByProductId.containsKey(item.productId())) {
+                log.warn(
+                    "Reservation adjustment rejected for order {}: stock not initialized for product {}",
+                    orderId, item.productId()
+                );
+                throw insufficientStock(item.productId());
+            }
+        }
+
+        List<StockMovement> movements = new ArrayList<>(sortedDeltas.size());
+
+        for (ReservationDelta item : sortedDeltas) {
+            Long productId = item.productId();
+            int delta = item.delta();
+
+            if (delta > 0) {
+                int upserted = reservationRepository.upsertOrReactivateActive(orderId, productId, delta);
+                if (upserted != 1) {
+                    throw new IllegalStateException(
+                        "Failed to upsert active reservation for product " + productId + " on order " + orderId
+                    );
+                }
+
+                int updated = stockRepository.decrementIfAvailable(productId, delta);
+                if (updated == 0) {
+                    int available = stockRepository.findQuantityOnHandByProductId(productId).orElse(0);
+                    log.info(
+                        "Reservation adjustment rejected for order {}: product {} delta=+{} available={}",
+                        orderId, productId, delta, available
+                    );
+                    throw insufficientStock(productId);
+                }
+
+                Stock stockRef = stockRepository.getReferenceById(stockIdByProductId.get(productId));
+                movements.add(
+                    StockMovement.builder()
+                        .stock(stockRef)
+                        .productId(productId)
+                        .type(MovementType.OUT)
+                        .quantityDelta(-delta)
+                        .reference(normalizedReference)
+                        .build()
+                );
+            } else {
+                int releaseQuantity = -delta;
+                int adjustedRows = reservationRepository.decrementOrReleaseActive(orderId, productId, releaseQuantity);
+                if (adjustedRows != 1) {
+                    log.warn(
+                        "Reservation adjustment rejected for order {}: active reservation insufficient or missing for product {}",
+                        orderId, productId
+                    );
+                    throw new ConflictException(
+                        "Active reservation insufficient or missing for product " + productId + " on order " + orderId
+                    );
+                }
+
+                Long stockId = stockIdByProductId.get(productId);
+                if (stockId == null) {
+                    throw new IllegalStateException(
+                        "Stock record missing for product " + productId + " while adjusting order " + orderId
+                    );
+                }
+
+                int updatedStockRows = stockRepository.incrementStock(productId, releaseQuantity);
+                if (updatedStockRows != 1) {
+                    throw new IllegalStateException(
+                        "Stock record missing for product " + productId + " while adjusting order " + orderId
+                    );
+                }
+
+                Stock stockRef = stockRepository.getReferenceById(stockId);
+                movements.add(
+                    StockMovement.builder()
+                        .stock(stockRef)
+                        .productId(productId)
+                        .type(MovementType.RELEASE)
+                        .quantityDelta(releaseQuantity)
+                        .reference(normalizedReference)
+                        .build()
+                );
+            }
         }
 
         stockMovementRepository.saveAllAndFlush(movements);

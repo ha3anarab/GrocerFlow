@@ -29,7 +29,7 @@ public class Reservation {
     @Column(name = "product_id", nullable = false, updatable = false)
     private Long productId;
 
-    @Column(nullable = false, updatable = false)
+    @Column(nullable = false)
     private int quantity;
 
     @Enumerated(EnumType.STRING)
