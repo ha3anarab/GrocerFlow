@@ -114,6 +114,7 @@ class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/inventory/*").permitAll()
 
                 .requestMatchers("/api/v1/carts", "/api/v1/carts/**").hasAnyRole("CUSTOMER", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/orders/*/transition").hasRole("ADMIN")
                 .requestMatchers("/api/v1/orders", "/api/v1/orders/**").hasAnyRole("CUSTOMER", "ADMIN")
 
                 .anyRequest().authenticated()

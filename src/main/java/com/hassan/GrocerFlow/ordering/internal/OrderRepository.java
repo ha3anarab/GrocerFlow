@@ -1,6 +1,8 @@
 package com.hassan.GrocerFlow.ordering.internal;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -11,6 +13,10 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     @Query("select distinct o from Order o left join fetch o.items where o.id = :id")
     Optional<Order> findByIdWithItems(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.id = :id")
+    Optional<Order> findByIdForUpdate(UUID id);
 
     @Query("select distinct o from Order o left join fetch o.items where o.idempotencyKey = :idempotencyKey")
     Optional<Order> findByIdempotencyKeyWithItems(String idempotencyKey);

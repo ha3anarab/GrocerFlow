@@ -108,6 +108,35 @@ class OrderPersistenceService {
         return new PlaceOrderResult(OrderResponse.from(saved, saved.getStatusHistory()), true);
     }
 
+    @Transactional
+    OrderResponse cancelOrder(UUID orderId, String reason, AuthenticatedUser currentUser) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        assertOrderAccess(order, currentUser);
+
+        order.cancel(reason, OrderActor.of(currentUser));
+        inventoryApi.releaseForOrder(order.getId(), "CANCEL:" + order.getId());
+
+        Order saved = orderRepository.saveAndFlush(order);
+        List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(saved.getId());
+        return OrderResponse.from(saved, history);
+    }
+
+    @Transactional
+    OrderResponse transitionOrder(UUID orderId, TransitionOrderRequest request, AuthenticatedUser currentUser) {
+        if (!currentUser.isAdmin()) {
+            throw new ForbiddenException("Only admins can transition order status");
+        }
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+
+        order.transitionTo(request.targetStatus(), request.reason(), OrderActor.of(currentUser));
+
+        Order saved = orderRepository.saveAndFlush(order);
+        List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(saved.getId());
+        return OrderResponse.from(saved, history);
+    }
+
     OrderResponse getOrder(UUID orderId, AuthenticatedUser currentUser) {
         Order order = orderRepository.findByIdWithItems(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));

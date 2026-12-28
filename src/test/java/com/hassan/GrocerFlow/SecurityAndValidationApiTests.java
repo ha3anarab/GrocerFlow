@@ -155,6 +155,18 @@ class SecurityAndValidationApiTests extends IntegrationTestSupport {
             .andExpect(status().isUnauthorized())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", UUID.randomUUID()))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/transition", UUID.randomUUID())
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"targetStatus": "PICKING"}
+                    """))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
         mockMvc.perform(post("/api/v1/categories")
                 .contentType(APPLICATION_JSON)
                 .content("""
@@ -261,6 +273,15 @@ class SecurityAndValidationApiTests extends IntegrationTestSupport {
                     {"type": "IN", "quantityDelta": 100}
                     """))
             .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/transition", UUID.randomUUID())
+                .with(bearer(customer.token()))
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"targetStatus": "PICKING"}
+                    """))
+            .andExpect(status().isForbidden())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
     }
 
     @Test
@@ -320,11 +341,17 @@ class SecurityAndValidationApiTests extends IntegrationTestSupport {
 
         String aliceOrderId = JsonPath.read(aliceOrderRes.getResponse().getContentAsString(), "$.id");
 
-        // Bob cannot read Alice's order, history, or list Alice's orders
+        // Bob cannot read Alice's order, history, cancel Alice's order, or list Alice's orders
         mockMvc.perform(get("/api/v1/orders/{orderId}", aliceOrderId).with(bearer(bob.token())))
             .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/orders/{orderId}/history", aliceOrderId).with(bearer(bob.token())))
             .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", aliceOrderId).with(bearer(bob.token())))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/orders/{orderId}", aliceOrderId).with(bearer(alice.token())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        assertLedgerInvariant(milkId, 18);
         mockMvc.perform(get("/api/v1/orders")
                 .with(bearer(bob.token()))
                 .param("customerId", String.valueOf(alice.userId())))

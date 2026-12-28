@@ -55,4 +55,23 @@ public class OrderController {
     ) {
         return orderService.getOrderHistory(orderId, currentUser);
     }
+
+    @PostMapping("/{orderId}/cancel")
+    public OrderResponse cancelOrder(
+        @PathVariable UUID orderId,
+        @Valid @RequestBody(required = false) CancelOrderRequest request,
+        @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        String reason = (request != null) ? request.reason() : null;
+        return orderService.cancelOrder(orderId, reason, currentUser);
+    }
+
+    @PostMapping("/{orderId}/transition")
+    public OrderResponse transitionOrder(
+        @PathVariable UUID orderId,
+        @Valid @RequestBody TransitionOrderRequest request,
+        @AuthenticationPrincipal AuthenticatedUser currentUser
+    ) {
+        return orderService.transitionOrder(orderId, request, currentUser);
+    }
 }

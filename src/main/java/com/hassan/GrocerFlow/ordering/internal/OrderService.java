@@ -54,6 +54,14 @@ class OrderService {
         return orderPersistenceService.getOrderHistory(orderId, currentUser);
     }
 
+    OrderResponse cancelOrder(UUID orderId, String reason, AuthenticatedUser currentUser) {
+        return orderPersistenceService.cancelOrder(orderId, reason, currentUser);
+    }
+
+    OrderResponse transitionOrder(UUID orderId, TransitionOrderRequest request, AuthenticatedUser currentUser) {
+        return orderPersistenceService.transitionOrder(orderId, request, currentUser);
+    }
+
     private PlaceOrderResult resolveExistingIdempotentOrder(OrderResponse existing, AuthenticatedUser currentUser) {
         if (!Objects.equals(existing.customerId(), currentUser.id())) {
             throw new ConflictException("Idempotency key conflicts with an existing order");
