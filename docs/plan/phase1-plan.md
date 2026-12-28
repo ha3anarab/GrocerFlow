@@ -1,7 +1,7 @@
 # GrocerFlow — Phase 1 Execution Plan (Core Commerce)
 
 - **Window:** `2026-12-25 → 2027-01-10` (14 build sessions, Wednesdays FREE)
-- **Status:** ACTIVE — `P1-D3` complete (`2026-12-26`)
+- **Status:** ACTIVE — `P1-D4` complete (`2026-12-28`)
 - **Predecessor:** [phase0-plan.md](phase0-plan.md) (Milestone 1 COMPLETE & pushed, `65/65` backend tests green)
 - **Architecture & Requirements:** [phase1-requirements.md](../requirements/phase1-requirements.md) · [ADR-007](../adr/007-order-lifecycle-cancellation-and-delta-modification.md) · [ADR-008](../adr/008-refresh-token-rotation-and-cookie-hardening.md)
 
@@ -16,11 +16,11 @@
 | **P1-D1** | 2026-12-25 | Fri | Phase 1 Requirements, ERD delta, `ADR-007`, `ADR-008`, plan | Locked Phase 1 docs in `docs/` | **DONE (2026-12-25)** |
 | **P1-D2** | 2026-12-27 | Sun | Flyway `V4` + full `OrderStatus` state machine + `actor_id/role` audit | Green migration + state-machine unit tests | **DONE (2026-12-26; 77/77 tests green)** |
 | **P1-D3** | 2026-12-28 | Mon | `InventoryApi.releaseForOrder` (`productId ASC`, conditional update, `RELEASE` movement) | Release unit/integration tests + Invariant I2 proof | **DONE (2026-12-26; 84/84 tests green)** |
-| **P1-D4** | 2026-12-29 | Tue | `POST /orders/{id}/cancel` + `POST /orders/{id}/transition` (Admin cutoff) | APIs + cutoff rejection test (`PICKING` → `409`) | TODO |
+| **P1-D4** | 2026-12-29 | Tue | `POST /orders/{id}/cancel` + `POST /orders/{id}/transition` (Admin cutoff) | APIs + cutoff rejection test (`PICKING` → `409`) | **DONE (2026-12-28; 92/92 tests green)** |
 | — | 2026-12-30 | Wed | **REST (shift day)** | — | — |
 | **P1-D5** | 2026-12-31 | Thu | `InventoryApi.adjustReservationsForOrder` (delta logic, single TX) | Positive/negative/zero delta tests + full rollback | TODO |
 | **P1-D6** | 2027-01-01 | Fri | `PATCH /orders/{id}/items` (Picnic pricing + `expectedVersion` / `If-Match`) | API + stale-version `409` test | TODO |
-| **P1-D7** | 2027-01-02 | Sat | `OrderLifecycleConcurrencyTests` | Double-cancel, cancel vs edit, edit vs checkout proofs | TODO |
+| **P1-D7** | 2027-01-02 | Sat | `OrderLifecycleConcurrencyTests` | Double-cancel, cancel vs edit, edit vs checkout proofs + **ADR-007 Interview Q&A file** (`QA - GrocerFlow Order Lifecycle, Cancellation & Delta Editing (P1-D2 to P1-D7)`) in Second Brain | TODO |
 | **P1-D8** | 2027-01-03 | Sun | Flyway `V5` (`refresh_tokens`) + `RefreshTokenService` (rotation + reuse detection) | Service unit/integration tests | TODO |
 | **P1-D9** | 2027-01-04 | Mon | `/auth/refresh`, `/auth/logout`, `/auth/logout-all` + `HttpOnly` cookie | `AuthRefreshSecurityTests` green | TODO |
 | **P1-D10** | 2027-01-05 | Tue | `PageResponse<T>`, catalog search/filter/sort, order filter/pagination, `X-Correlation-Id` | Integration tests for filters/paging/MDC header | TODO |
