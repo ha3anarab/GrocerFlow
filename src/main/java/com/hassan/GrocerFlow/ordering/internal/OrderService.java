@@ -58,6 +58,15 @@ class OrderService {
         return orderPersistenceService.cancelOrder(orderId, reason, currentUser);
     }
 
+    OrderResponse modifyOrderItems(
+        UUID orderId,
+        Long expectedVersion,
+        ModifyOrderItemsRequest request,
+        AuthenticatedUser currentUser
+    ) {
+        return orderPersistenceService.modifyOrderItems(orderId, expectedVersion, request, currentUser);
+    }
+
     OrderResponse transitionOrder(UUID orderId, TransitionOrderRequest request, AuthenticatedUser currentUser) {
         return orderPersistenceService.transitionOrder(orderId, request, currentUser);
     }

@@ -33,15 +33,26 @@ public class OrderItem {
     @Column(name = "product_id", nullable = false, updatable = false)
     private Long productId;
 
-    @Column(nullable = false, updatable = false)
+    @Column(nullable = false)
     private int quantity;
 
-    @Column(name = "unit_price", nullable = false, updatable = false, precision = 10, scale = 2)
+    @Column(name = "unit_price", nullable = false, precision = 10, scale = 2)
     private BigDecimal unitPrice;
 
     OrderItem(Order order, Long productId, int quantity, BigDecimal unitPrice) {
         this.order = Objects.requireNonNull(order, "Order must not be null");
         this.productId = Objects.requireNonNull(productId, "Product id must not be null");
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Quantity must be greater than 0");
+        }
+        if (unitPrice == null || unitPrice.signum() < 0) {
+            throw new IllegalArgumentException("Unit price must be non-null and >= 0");
+        }
+        this.quantity = quantity;
+        this.unitPrice = unitPrice.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    void updateQuantityAndPrice(int quantity, BigDecimal unitPrice) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Quantity must be greater than 0");
         }

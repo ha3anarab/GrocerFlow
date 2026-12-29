@@ -23,6 +23,11 @@ public abstract class AuditableEntity {
     private Instant updatedAt;
 
     protected void touchUpdatedAt() {
-        this.updatedAt = Instant.now();
+        Instant now = Instant.now();
+        if (this.updatedAt != null && !now.isAfter(this.updatedAt)) {
+            this.updatedAt = this.updatedAt.plusNanos(1_000);
+        } else {
+            this.updatedAt = now;
+        }
     }
 }

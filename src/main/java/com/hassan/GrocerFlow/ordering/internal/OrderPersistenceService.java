@@ -4,6 +4,7 @@ import com.hassan.GrocerFlow.catalog.CatalogApi;
 import com.hassan.GrocerFlow.catalog.ProductSummary;
 import com.hassan.GrocerFlow.identity.AuthenticatedUser;
 import com.hassan.GrocerFlow.inventory.InventoryApi;
+import com.hassan.GrocerFlow.inventory.ReservationDelta;
 import com.hassan.GrocerFlow.inventory.ReservationLine;
 import com.hassan.GrocerFlow.shared.BadRequestException;
 import com.hassan.GrocerFlow.shared.ConflictException;
@@ -117,6 +118,114 @@ class OrderPersistenceService {
         order.cancel(reason, OrderActor.of(currentUser));
         inventoryApi.releaseForOrder(order.getId(), "CANCEL:" + order.getId());
 
+        Order saved = orderRepository.saveAndFlush(order);
+        List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(saved.getId());
+        return OrderResponse.from(saved, history);
+    }
+
+    @Transactional
+    OrderResponse modifyOrderItems(
+        UUID orderId,
+        Long expectedVersion,
+        ModifyOrderItemsRequest request,
+        AuthenticatedUser currentUser
+    ) {
+        Map<Long, Integer> requestedByProductId = new LinkedHashMap<>();
+        for (OrderItemPatch patch : request.items()) {
+            if (requestedByProductId.put(patch.productId(), patch.quantity()) != null) {
+                throw new BadRequestException("Duplicate productId in order modification request: " + patch.productId());
+            }
+        }
+
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        assertOrderAccess(order, currentUser);
+        order.assertModifiable();
+
+        if (!Objects.equals(order.getVersion(), expectedVersion)) {
+            throw new ConflictException(
+                "Order version conflict: expected " + expectedVersion
+                    + " but current version is " + order.getVersion()
+            );
+        }
+
+        Map<Long, OrderItem> currentItemsByProductId = new LinkedHashMap<>();
+        Map<Long, Integer> desiredQtyByProductId = new LinkedHashMap<>();
+        for (OrderItem item : order.getItems()) {
+            currentItemsByProductId.put(item.getProductId(), item);
+            desiredQtyByProductId.put(item.getProductId(), item.getQuantity());
+        }
+
+        for (Map.Entry<Long, Integer> entry : requestedByProductId.entrySet()) {
+            if (entry.getValue() == 0) {
+                desiredQtyByProductId.remove(entry.getKey());
+            } else {
+                desiredQtyByProductId.put(entry.getKey(), entry.getValue());
+            }
+        }
+
+        if (desiredQtyByProductId.isEmpty()) {
+            throw new BadRequestException(
+                "Order must contain at least one item; use POST /api/v1/orders/" + orderId + "/cancel to cancel the order"
+            );
+        }
+
+        TreeSet<Long> allProductIds = new TreeSet<>(currentItemsByProductId.keySet());
+        allProductIds.addAll(desiredQtyByProductId.keySet());
+
+        List<ReservationDelta> deltas = new ArrayList<>();
+        List<Long> positiveDeltaProductIds = new ArrayList<>();
+        for (Long productId : allProductIds) {
+            OrderItem existing = currentItemsByProductId.get(productId);
+            int oldQty = (existing != null) ? existing.getQuantity() : 0;
+            int newQty = desiredQtyByProductId.getOrDefault(productId, 0);
+            int delta = newQty - oldQty;
+            if (delta != 0) {
+                deltas.add(new ReservationDelta(productId, delta));
+                if (delta > 0) {
+                    positiveDeltaProductIds.add(productId);
+                }
+            }
+        }
+
+        if (deltas.isEmpty()) {
+            List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(order.getId());
+            return OrderResponse.from(order, history);
+        }
+
+        Map<Long, ProductSummary> liveProductsById = positiveDeltaProductIds.isEmpty()
+            ? Map.of()
+            : catalogApi.findProductsByIds(positiveDeltaProductIds);
+
+        List<Order.OrderLineSpec> finalLines = new ArrayList<>(desiredQtyByProductId.size());
+        for (Long productId : allProductIds) {
+            Integer desiredQty = desiredQtyByProductId.get(productId);
+            if (desiredQty == null) {
+                continue;
+            }
+            OrderItem existing = currentItemsByProductId.get(productId);
+            int oldQty = (existing != null) ? existing.getQuantity() : 0;
+            int delta = desiredQty - oldQty;
+            if (delta > 0) {
+                ProductSummary product = liveProductsById.get(productId);
+                if (product == null) {
+                    throw new ResourceNotFoundException("Product not found: " + productId);
+                }
+                if (!product.active()) {
+                    throw new ConflictException("Product is inactive and cannot be ordered: " + productId);
+                }
+                finalLines.add(new Order.OrderLineSpec(productId, desiredQty, product.unitPrice()));
+            } else {
+                finalLines.add(new Order.OrderLineSpec(productId, desiredQty, existing.getUnitPrice()));
+            }
+        }
+
+        // Validate MAX_TOTAL_AMOUNT before acquiring stock locks.
+        Order.previewValidatedTotal(finalLines);
+
+        inventoryApi.adjustReservationsForOrder(order.getId(), deltas, "ORDER_MOD:" + order.getId());
+
+        order.applyItemModifications(finalLines, request.reason(), OrderActor.of(currentUser));
         Order saved = orderRepository.saveAndFlush(order);
         List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByOccurredAtAscIdAsc(saved.getId());
         return OrderResponse.from(saved, history);

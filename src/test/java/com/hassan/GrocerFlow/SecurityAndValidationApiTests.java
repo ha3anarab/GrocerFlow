@@ -159,6 +159,15 @@ class SecurityAndValidationApiTests extends IntegrationTestSupport {
             .andExpect(status().isUnauthorized())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 
+        mockMvc.perform(patch("/api/v1/orders/{orderId}/items", UUID.randomUUID())
+                .header("If-Match", "\"1\"")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"items": [{"productId": %d, "quantity": 1}]}
+                    """.formatted(productId)))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
         mockMvc.perform(post("/api/v1/orders/{orderId}/transition", UUID.randomUUID())
                 .contentType(APPLICATION_JSON)
                 .content("""
@@ -348,9 +357,18 @@ class SecurityAndValidationApiTests extends IntegrationTestSupport {
             .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", aliceOrderId).with(bearer(bob.token())))
             .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/orders/{orderId}/items", aliceOrderId)
+                .with(bearer(bob.token()))
+                .header("If-Match", "\"1\"")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"items": [{"productId": %d, "quantity": 5}]}
+                    """.formatted(milkId)))
+            .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/orders/{orderId}", aliceOrderId).with(bearer(alice.token())))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("CONFIRMED"));
+            .andExpect(jsonPath("$.status").value("CONFIRMED"))
+            .andExpect(jsonPath("$.items[0].quantity").value(2));
         assertLedgerInvariant(milkId, 18);
         mockMvc.perform(get("/api/v1/orders")
                 .with(bearer(bob.token()))

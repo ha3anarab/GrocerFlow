@@ -315,4 +315,114 @@ class OrderStateMachineTests {
             CUSTOMER
         )).isInstanceOf(BadRequestException.class);
     }
+
+    @Test
+    void applyItemModifications_updatesAddsRemovesRecomputesTotalAndAuditsActor() {
+        Order order = Order.createPending(
+            "idem-key-mod-happy",
+            CUSTOMER.id(),
+            List.of(
+                new Order.OrderLineSpec(1L, 2, new BigDecimal("3.00")),
+                new Order.OrderLineSpec(2L, 1, new BigDecimal("5.00"))
+            ),
+            CUSTOMER
+        );
+        order.confirm(Instant.parse("2026-12-26T10:00:00Z"), SYSTEM);
+        Instant beforeUpdatedAt = order.getUpdatedAt();
+
+        order.applyItemModifications(
+            List.of(
+                new Order.OrderLineSpec(1L, 3, new BigDecimal("4.00")),
+                new Order.OrderLineSpec(3L, 2, new BigDecimal("2.50"))
+            ),
+            "  Updated basket  ",
+            CUSTOMER
+        );
+
+        assertThat(order.getTotalAmount()).isEqualByComparingTo("17.00");
+        assertThat(order.getUpdatedAt()).isAfter(beforeUpdatedAt);
+        assertThat(order.getItems())
+            .extracting(OrderItem::getProductId, OrderItem::getQuantity, OrderItem::getUnitPrice)
+            .containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple(1L, 3, new BigDecimal("4.00")),
+                org.assertj.core.groups.Tuple.tuple(3L, 2, new BigDecimal("2.50"))
+            );
+        assertThat(order.getStatusHistory()).hasSize(3);
+        OrderStatusHistory modEntry = order.getStatusHistory().get(2);
+        assertThat(modEntry.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(modEntry.getReason()).isEqualTo("Updated basket");
+        assertThat(modEntry.getActorId()).isEqualTo(CUSTOMER.id());
+        assertThat(modEntry.getActorRole()).isEqualTo(OrderActorRole.CUSTOMER);
+
+        // Blank reason falls back to default
+        order.applyItemModifications(
+            List.of(new Order.OrderLineSpec(1L, 1, new BigDecimal("4.00"))),
+            "   ",
+            ADMIN
+        );
+        assertThat(order.getStatusHistory().get(3).getReason()).isEqualTo("ORDER_ITEMS_MODIFIED");
+        assertThat(order.getStatusHistory().get(3).getActorRole()).isEqualTo(OrderActorRole.ADMIN);
+    }
+
+    @Test
+    void applyItemModifications_rejectsNonConfirmedStatusesAndInvalidLinesWithoutMutating() {
+        Order pending = newPendingOrder("idem-mod-stat-pending");
+        assertThatThrownBy(() -> pending.applyItemModifications(
+            List.of(new Order.OrderLineSpec(1L, 2, new BigDecimal("5.00"))),
+            "edit",
+            CUSTOMER
+        )).isInstanceOf(ConflictException.class);
+
+        for (OrderStatus status : List.of(
+            OrderStatus.PICKING,
+            OrderStatus.PACKED,
+            OrderStatus.OUT_FOR_DELIVERY,
+            OrderStatus.DELIVERED,
+            OrderStatus.CANCELLED
+        )) {
+            Order order = orderInStatus("idem-mod-stat-" + status, status);
+            assertThatThrownBy(() -> order.applyItemModifications(
+                List.of(new Order.OrderLineSpec(1L, 2, new BigDecimal("5.00"))),
+                "edit",
+                CUSTOMER
+            )).isInstanceOf(ConflictException.class);
+        }
+
+        Order confirmed = newConfirmedOrder("idem-mod-invalid");
+        assertThatThrownBy(() -> confirmed.applyItemModifications(List.of(), "empty", CUSTOMER))
+            .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> confirmed.applyItemModifications(
+            List.of(
+                new Order.OrderLineSpec(1L, 2, new BigDecimal("5.00")),
+                new Order.OrderLineSpec(1L, 3, new BigDecimal("5.00"))
+            ),
+            "dup",
+            CUSTOMER
+        )).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> confirmed.applyItemModifications(
+            List.of(new Order.OrderLineSpec(1L, 0, new BigDecimal("5.00"))),
+            "zero qty",
+            CUSTOMER
+        )).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> confirmed.applyItemModifications(
+            List.of(new Order.OrderLineSpec(1L, 100, new BigDecimal("5.00"))),
+            "over max qty",
+            CUSTOMER
+        )).isInstanceOf(BadRequestException.class);
+        BigDecimal maxPrice = new BigDecimal("99999999.99");
+        assertThatThrownBy(() -> confirmed.applyItemModifications(
+            List.of(
+                new Order.OrderLineSpec(1L, 99, maxPrice),
+                new Order.OrderLineSpec(2L, 99, maxPrice)
+            ),
+            "overflow total",
+            CUSTOMER
+        )).isInstanceOf(BadRequestException.class);
+
+        // Existing order state stayed untouched
+        assertThat(confirmed.getItems()).hasSize(1);
+        assertThat(confirmed.getItems().get(0).getQuantity()).isEqualTo(1);
+        assertThat(confirmed.getTotalAmount()).isEqualByComparingTo("5.00");
+        assertThat(confirmed.getStatusHistory()).hasSize(2);
+    }
 }

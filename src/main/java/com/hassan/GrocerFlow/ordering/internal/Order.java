@@ -20,7 +20,9 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -34,6 +36,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Order extends AuditableEntity {
 
+    static final int MAX_ITEM_QUANTITY = 99;
     static final BigDecimal MAX_TOTAL_AMOUNT = new BigDecimal("9999999999.99");
 
     @Id
@@ -162,6 +165,76 @@ public class Order extends AuditableEntity {
             }
             throw new ConflictException("Order can only be modified in CONFIRMED status (current status: " + this.status + ")");
         }
+    }
+
+    static BigDecimal previewValidatedTotal(List<OrderLineSpec> lines) {
+        if (lines == null || lines.isEmpty()) {
+            throw new BadRequestException("Order must contain at least one item");
+        }
+        Set<Long> seenProducts = new HashSet<>();
+        BigDecimal total = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        for (OrderLineSpec line : lines) {
+            Objects.requireNonNull(line, "Order line must not be null");
+            Objects.requireNonNull(line.productId(), "Product id must not be null");
+            if (!seenProducts.add(line.productId())) {
+                throw new IllegalArgumentException("Duplicate product in order lines: " + line.productId());
+            }
+            if (line.quantity() <= 0 || line.quantity() > MAX_ITEM_QUANTITY) {
+                throw new BadRequestException("Quantity per item must be between 1 and " + MAX_ITEM_QUANTITY);
+            }
+            if (line.unitPrice() == null || line.unitPrice().signum() < 0) {
+                throw new IllegalArgumentException("Unit price must be non-null and >= 0");
+            }
+            BigDecimal unitPrice = line.unitPrice().setScale(2, RoundingMode.HALF_UP);
+            BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(line.quantity()))
+                .setScale(2, RoundingMode.HALF_UP);
+            total = total.add(lineTotal);
+        }
+        BigDecimal scaledTotal = total.setScale(2, RoundingMode.HALF_UP);
+        if (scaledTotal.compareTo(MAX_TOTAL_AMOUNT) > 0) {
+            throw new BadRequestException("Order total exceeds maximum supported amount of " + MAX_TOTAL_AMOUNT);
+        }
+        return scaledTotal;
+    }
+
+    void applyItemModifications(List<OrderLineSpec> finalLines, String reason, OrderActor actor) {
+        Objects.requireNonNull(actor, "Order actor must not be null");
+        assertModifiable();
+        BigDecimal newTotal = previewValidatedTotal(finalLines);
+
+        Map<Long, OrderLineSpec> desiredByProductId = new LinkedHashMap<>();
+        for (OrderLineSpec spec : finalLines) {
+            desiredByProductId.put(spec.productId(), spec);
+        }
+
+        this.items.removeIf(item -> !desiredByProductId.containsKey(item.getProductId()));
+
+        Set<Long> existingProductIds = new HashSet<>();
+        for (OrderItem existing : this.items) {
+            existingProductIds.add(existing.getProductId());
+            OrderLineSpec spec = desiredByProductId.get(existing.getProductId());
+            if (existing.getQuantity() != spec.quantity()
+                || existing.getUnitPrice().compareTo(spec.unitPrice()) != 0) {
+                existing.updateQuantityAndPrice(spec.quantity(), spec.unitPrice());
+            }
+        }
+        for (OrderLineSpec spec : finalLines) {
+            if (!existingProductIds.contains(spec.productId())) {
+                this.items.add(new OrderItem(this, spec.productId(), spec.quantity(), spec.unitPrice()));
+            }
+        }
+
+        this.totalAmount = newTotal;
+        touchUpdatedAt();
+        this.statusHistory.add(
+            new OrderStatusHistory(
+                this,
+                OrderStatus.CONFIRMED,
+                normalizeReason(reason, "ORDER_ITEMS_MODIFIED"),
+                Instant.now(),
+                actor
+            )
+        );
     }
 
     private static String normalizeReason(String reason, String defaultReason) {
