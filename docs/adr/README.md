@@ -16,5 +16,5 @@ Each ADR: `NNN-short-title.md` with **Status** (proposed / accepted / deprecated
 | [004](004-inventory-reservation-strategy.md) | Inventory reservation strategy (conditional update vs optimistic locking) | accepted | 2026-12-20 |
 | 005 | Event publishing (outbox pattern) | planned — Phase 4 | — |
 | [006](006-authentication-and-authorization.md) | Authentication & authorization | accepted | 2026-12-20 |
-| [007](007-order-lifecycle-cancellation-and-delta-modification.md) | Order lifecycle, cancellation & delta modification | proposed | 2026-12-25 |
+| [007](007-order-lifecycle-cancellation-and-delta-modification.md) | Order lifecycle, cancellation & delta modification | accepted | 2026-12-29 |
 | [008](008-refresh-token-rotation-and-cookie-hardening.md) | Refresh token rotation & HttpOnly cookie hardening | proposed | 2026-12-25 |

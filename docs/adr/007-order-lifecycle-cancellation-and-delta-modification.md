@@ -1,7 +1,7 @@
 # ADR-007 — Order Lifecycle, Cancellation & Delta Modification
 
-- **Status:** proposed
-- **Date:** 2026-12-25
+- **Status:** accepted
+- **Date:** 2026-12-29 (proposed 2026-12-25)
 
 ## Context
 
@@ -47,3 +47,4 @@ Naive implementations introduce four classic failure modes:
 - Zero double-release, zero overselling during edits, and strict preservation of Invariant I2 across cancel and edit flows.
 - Slight schema addition in Flyway `V4__phase1_order_lifecycle.sql` (`orders.version`, `orders.updated_at`, expanded status checks, history actor columns).
 - Order edits remain atomic and consistent locally until Phase 4 introduces asynchronous outbox events.
+- **Verification status:** full lifecycle schema & constraints (`FlywaySchemaMigrationTests`), state machine & cutoff unit rules (`OrderStateMachineTests`), atomic release & delta adjustments incl. EPQ conflict and lock-order proofs (`InventoryReleaseAndDeltaTests`), cancel/transition/modify REST & security contracts incl. Picnic pricing, `If-Match`/`ETag`, F16, and trigger rollbacks (`OrderLifecycleApiTests`, `SecurityAndValidationApiTests`), and end-to-end concurrency proofs (`OrderLifecycleConcurrencyTests`: 10-thread F11 double-cancel, deterministic both-ordering F12 cancel vs modify via `pg_blocking_pids`, live cancel-vs-modify race, 6-thread same-version double-modify lost-update guard, F13 modify-vs-`PICKING` cutoff race, F14 edit-increase vs checkouts scarce-SKU races, and 10-thread mixed checkout/edit/cancel deadlock freedom) all pass (**117/117** backend tests, `P1-D7` complete `2026-12-29`).

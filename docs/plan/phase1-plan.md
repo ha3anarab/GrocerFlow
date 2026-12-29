@@ -1,7 +1,7 @@
 # GrocerFlow — Phase 1 Execution Plan (Core Commerce)
 
 - **Window:** `2026-12-25 → 2027-01-10` (14 build sessions, Wednesdays FREE)
-- **Status:** ACTIVE — `P1-D6` complete (`2026-12-28`)
+- **Status:** ACTIVE — `P1-D7` complete (`2026-12-29`)
 - **Predecessor:** [phase0-plan.md](phase0-plan.md) (Milestone 1 COMPLETE & pushed, `65/65` backend tests green)
 - **Architecture & Requirements:** [phase1-requirements.md](../requirements/phase1-requirements.md) · [ADR-007](../adr/007-order-lifecycle-cancellation-and-delta-modification.md) · [ADR-008](../adr/008-refresh-token-rotation-and-cookie-hardening.md)
 
@@ -20,7 +20,7 @@
 | — | 2026-12-30 | Wed | **REST (shift day)** | — | — |
 | **P1-D5** | 2026-12-31 | Thu | `InventoryApi.adjustReservationsForOrder` (delta logic, single TX) | Positive/negative/zero delta tests + full rollback | **DONE (2026-12-28; 101/101 tests green)** |
 | **P1-D6** | 2027-01-01 | Fri | `PATCH /orders/{id}/items` (Picnic pricing + `expectedVersion` / `If-Match`) | API + stale-version `409` test | **DONE (2026-12-28; 109/109 tests green)** |
-| **P1-D7** | 2027-01-02 | Sat | `OrderLifecycleConcurrencyTests` | Double-cancel, cancel vs edit, edit vs checkout proofs + **ADR-007 Interview Q&A file** (`QA - GrocerFlow Order Lifecycle, Cancellation & Delta Editing (P1-D2 to P1-D7)`) in Second Brain | TODO |
+| **P1-D7** | 2027-01-02 | Sat | `OrderLifecycleConcurrencyTests` | Double-cancel, cancel vs edit, edit vs checkout proofs + **ADR-007 Interview Q&A file** (`QA - GrocerFlow Order Lifecycle, Cancellation & Delta Editing (P1-D2 to P1-D7)`) in Second Brain | **DONE (2026-12-29; 117/117 tests green + ADR-007 Q&A)** |
 | **P1-D8** | 2027-01-03 | Sun | Flyway `V5` (`refresh_tokens`) + `RefreshTokenService` (rotation + reuse detection) | Service unit/integration tests | TODO |
 | **P1-D9** | 2027-01-04 | Mon | `/auth/refresh`, `/auth/logout`, `/auth/logout-all` + `HttpOnly` cookie | `AuthRefreshSecurityTests` green | TODO |
 | **P1-D10** | 2027-01-05 | Tue | `PageResponse<T>`, catalog search/filter/sort, order filter/pagination, `X-Correlation-Id` | Integration tests for filters/paging/MDC header | TODO |
@@ -35,11 +35,11 @@
 ## Milestone 2 — Definition of Done (by 2027-01-10)
 
 - [ ] Flyway `V4__phase1_order_lifecycle.sql` and `V5__create_refresh_tokens.sql` applied cleanly (`ddl-auto=validate`)
-- [ ] Full `OrderStatus` state machine implemented and unit-tested (`PENDING` → `CONFIRMED` → `PICKING` → `PACKED` → `OUT_FOR_DELIVERY` → `DELIVERED`, plus `CANCELLED`)
-- [ ] `POST /api/v1/orders/{orderId}/cancel` releases reservations atomically with `RELEASE` movement (Invariant I2 holds)
-- [ ] `PATCH /api/v1/orders/{orderId}/items` implements delta adjustment, **Picnic pricing rule**, and optimistic `version` / `If-Match` check
-- [ ] Cutoff enforced: cancel & edit rejected with `409 Conflict` once order reaches `PICKING`
-- [ ] `OrderLifecycleConcurrencyTests` pass (double-cancel, cancel vs edit, edit vs checkout)
+- [x] Full `OrderStatus` state machine implemented and unit-tested (`PENDING` → `CONFIRMED` → `PICKING` → `PACKED` → `OUT_FOR_DELIVERY` → `DELIVERED`, plus `CANCELLED`)
+- [x] `POST /api/v1/orders/{orderId}/cancel` releases reservations atomically with `RELEASE` movement (Invariant I2 holds)
+- [x] `PATCH /api/v1/orders/{orderId}/items` implements delta adjustment, **Picnic pricing rule**, and optimistic `version` / `If-Match` check
+- [x] Cutoff enforced: cancel & edit rejected with `409 Conflict` once order reaches `PICKING`
+- [x] `OrderLifecycleConcurrencyTests` pass (double-cancel, cancel vs edit, edit vs checkout)
 - [ ] `ADR-008` implemented: 15m in-memory access token + 7d `HttpOnly` refresh cookie + SHA-256 DB storage + rotation & reuse detection
 - [ ] `PageResponse<T>` pagination, search, filtering, and sorting live on `/api/v1/products` and `/api/v1/orders`
 - [ ] `X-Correlation-Id` filter populates MDC and echoes header on every response
