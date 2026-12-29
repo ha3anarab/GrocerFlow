@@ -59,7 +59,7 @@ abstract class IntegrationTestSupport {
     @AfterEach
     void cleanDatabase() {
         jdbcTemplate.execute(
-            "TRUNCATE TABLE order_status_history, order_items, orders, cart_items, carts, reservations, stock_movements, stock, products, categories, users RESTART IDENTITY CASCADE"
+            "TRUNCATE TABLE order_status_history, order_items, orders, cart_items, carts, reservations, stock_movements, stock, products, categories, refresh_tokens, users RESTART IDENTITY CASCADE"
         );
         this.cachedAdminToken = null;
     }

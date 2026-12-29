@@ -6,9 +6,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,10 +23,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 class FlywaySchemaMigrationTests {
 
+    private final DataSource dataSource;
     private final JdbcTemplate jdbcTemplate;
 
     @Autowired
     FlywaySchemaMigrationTests(DataSource dataSource) {
+        this.dataSource = dataSource;
         this.jdbcTemplate = new JdbcTemplate(dataSource);
     }
 
@@ -40,6 +46,7 @@ class FlywaySchemaMigrationTests {
 
         assertThat(tables).contains(
                 "users",
+                "refresh_tokens",
                 "categories",
                 "products",
                 "stock",
@@ -54,8 +61,10 @@ class FlywaySchemaMigrationTests {
 
         Integer categoryCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM categories", Integer.class);
         Integer userCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
+        Integer refreshTokenCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM refresh_tokens", Integer.class);
         assertThat(categoryCount).isZero();
         assertThat(userCount).isZero();
+        assertThat(refreshTokenCount).isZero();
     }
 
     @Test
@@ -247,5 +256,197 @@ class FlywaySchemaMigrationTests {
                         orderId
                 )
         ).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    void refreshTokensV5RejectsInvalidTokenHashFormat() {
+        Long userId = insertTestUser("hashfmt@grocerflow.local", "hashfmt");
+        UUID familyId = UUID.randomUUID();
+
+        for (String badHash : List.of("not-hex", "a".repeat(63), "A".repeat(64))) {
+            assertConstraintViolation(() ->
+                    jdbcTemplate.update(
+                            """
+                            INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                            VALUES (?, ?, ?, now() + interval '7 days')
+                            """,
+                            userId, familyId, badHash
+                    )
+            );
+        }
+    }
+
+    @Test
+    @Transactional
+    void refreshTokensV5RejectsDuplicateTokenHash() {
+        Long userId = insertTestUser("duphash@grocerflow.local", "duphash");
+        String tokenHash = "a".repeat(64);
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                VALUES (?, ?, ?, now() + interval '7 days')
+                """,
+                userId, UUID.randomUUID(), tokenHash
+        );
+
+        assertConstraintViolation(() ->
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                        VALUES (?, ?, ?, now() + interval '7 days')
+                        """,
+                        userId, UUID.randomUUID(), tokenHash
+                )
+        );
+    }
+
+    @Test
+    @Transactional
+    void refreshTokensV5RejectsReplacedWithoutRevokedAtAndSelfReplacement() {
+        Long userId = insertTestUser("replchk@grocerflow.local", "replchk");
+        UUID familyId = UUID.randomUUID();
+
+        Long t1 = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                VALUES (?, ?, ?, now() + interval '7 days') RETURNING id
+                """,
+                Long.class, userId, familyId, "1".repeat(64)
+        );
+        Long t2 = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                VALUES (?, ?, ?, now() + interval '7 days') RETURNING id
+                """,
+                Long.class, userId, familyId, "2".repeat(64)
+        );
+        Long t3 = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                VALUES (?, ?, ?, now() + interval '7 days') RETURNING id
+                """,
+                Long.class, userId, familyId, "3".repeat(64)
+        );
+
+        // replaced_by_id without revoked_at -> CHECK violation
+        assertConstraintViolation(() ->
+                jdbcTemplate.update(
+                        "UPDATE refresh_tokens SET replaced_by_id = ?, revoked_at = NULL WHERE id = ?",
+                        t2, t1
+                )
+        );
+
+        // self-replacement -> CHECK violation
+        assertConstraintViolation(() ->
+                jdbcTemplate.update(
+                        "UPDATE refresh_tokens SET replaced_by_id = ?, revoked_at = now() WHERE id = ?",
+                        t1, t1
+                )
+        );
+
+        // valid replacement t1 -> t2 succeeds, but reusing t2 as replacement for t3 violates partial unique index
+        jdbcTemplate.update(
+                "UPDATE refresh_tokens SET replaced_by_id = ?, revoked_at = now() WHERE id = ?",
+                t2, t1
+        );
+        assertConstraintViolation(() ->
+                jdbcTemplate.update(
+                        "UPDATE refresh_tokens SET replaced_by_id = ?, revoked_at = now() WHERE id = ?",
+                        t2, t3
+                )
+        );
+    }
+
+    @Test
+    @Transactional
+    void refreshTokensV5RejectsExpiryNotAfterCreatedAt() {
+        Long userId = insertTestUser("expchk@grocerflow.local", "expchk");
+
+        assertConstraintViolation(() ->
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO refresh_tokens (user_id, family_id, token_hash, created_at, expires_at)
+                        VALUES (?, ?, ?, '2026-12-29T12:00:00Z', '2026-12-29T12:00:00Z')
+                        """,
+                        userId, UUID.randomUUID(), "b".repeat(64)
+                )
+        );
+
+        assertConstraintViolation(() ->
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO refresh_tokens (user_id, family_id, token_hash, created_at, expires_at)
+                        VALUES (?, ?, ?, '2026-12-29T12:00:00Z', '2026-12-29T11:59:59Z')
+                        """,
+                        userId, UUID.randomUUID(), "c".repeat(64)
+                )
+        );
+    }
+
+    private void assertConstraintViolation(Runnable statement) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        Savepoint savepoint;
+        try {
+            savepoint = connection.setSavepoint();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to create savepoint", ex);
+        }
+        try {
+            assertThatThrownBy(statement::run)
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            try {
+                connection.rollback(savepoint);
+                connection.releaseSavepoint(savepoint);
+            } catch (SQLException ex) {
+                throw new IllegalStateException("Failed to roll back savepoint", ex);
+            }
+        }
+    }
+
+    @Test
+    @Transactional
+    void refreshTokensV5CascadesDeleteWhenUserDeletedWithRotationChain() {
+        Long userId = insertTestUser("cascade@grocerflow.local", "cascade");
+        UUID familyId = UUID.randomUUID();
+
+        Long t1 = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                VALUES (?, ?, ?, now() + interval '7 days') RETURNING id
+                """,
+                Long.class, userId, familyId, "d".repeat(64)
+        );
+        Long t2 = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+                VALUES (?, ?, ?, now() + interval '7 days') RETURNING id
+                """,
+                Long.class, userId, familyId, "e".repeat(64)
+        );
+        jdbcTemplate.update(
+                "UPDATE refresh_tokens SET replaced_by_id = ?, revoked_at = now() WHERE id = ?",
+                t2, t1
+        );
+
+        int deletedUsers = jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
+        assertThat(deletedUsers).isEqualTo(1);
+        Integer remainingTokens = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM refresh_tokens WHERE user_id = ?",
+                Integer.class,
+                userId
+        );
+        assertThat(remainingTokens).isZero();
+    }
+
+    private Long insertTestUser(String email, String username) {
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO users (email, username, password_hash, full_name, role) VALUES (?, ?, 'hash', 'Schema Test', 'CUSTOMER') RETURNING id",
+                Long.class,
+                email,
+                username
+        );
     }
 }
